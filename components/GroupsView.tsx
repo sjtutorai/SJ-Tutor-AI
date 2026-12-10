@@ -99,6 +99,7 @@ import { DirectChatView } from './DirectChatView';
 import { requestMicrophoneStream, blobToDataUrl } from '../services/audioService';
 import { syncBrowserUrl } from '../utils/routeUtils';
 import { AppMode } from '../types';
+import { safeLocalStorageSet } from '../utils/storageGuard';
 
 interface GroupsViewProps {
   userProfile: UserProfile;
@@ -165,6 +166,8 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'my' | 'explore'>('my');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
+  const recentlyCreatedGroupRef = useRef<{ group: StudyGroup; expiresAt: number } | null>(null);
   const [showJoinByIdModal, setShowJoinByIdModal] = useState(false);
   const [joinInput, setJoinInput] = useState('');
   const [joiningById, setJoiningById] = useState(false);
@@ -446,11 +449,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   // Persist active group selection
   useEffect(() => {
     if (activeGroupId && activeGroup) {
-      try {
-        localStorage.setItem('sjtutor_active_group_id', activeGroupId);
-      } catch (e) {
-        console.warn('Cache active group warn', e);
-      }
+      safeLocalStorageSet('sjtutor_active_group_id', activeGroupId);
       const slug = activeGroup.slug || formatGroupSlug(activeGroup.name || activeGroup.id);
       syncBrowserUrl(AppMode.GROUPS, {
         groupSlug: slug,
@@ -461,8 +460,10 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   }, [activeGroupId, activeGroup, onActiveGroupChange]);
 
   const handleSelectGroup = (group: StudyGroup) => {
+    setGroupsMainTab('groups');
     setActiveGroupId(group.id);
     setShowMobileChat(true);
+    safeLocalStorageSet('sjtutor_active_group_id', group.id);
     const slug = group.slug || formatGroupSlug(group.name || group.id);
     syncBrowserUrl(AppMode.GROUPS, {
       groupSlug: slug,
@@ -478,6 +479,12 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     const myJoined = groups.filter(isMemberOf);
 
     setActiveGroupId((prev) => {
+      // 0. Keep a freshly created group pinned during initial sync
+      const pending = recentlyCreatedGroupRef.current;
+      if (pending && Date.now() < pending.expiresAt && prev === pending.group.id) {
+        return pending.group.id;
+      }
+
       // 1. If prev is set and matches any group by id or slug, keep it
       if (prev) {
         const matched = groups.find((g) => g.id === prev || g.slug === prev || formatGroupSlug(g.name) === prev);
@@ -516,15 +523,26 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   useEffect(() => {
     const unsubscribe = subscribeToAllGroups((firestoreGroups) => {
       if (Array.isArray(firestoreGroups)) {
-        setGroups(firestoreGroups);
-        try {
-          localStorage.setItem('sjtutor_groups_cache', JSON.stringify(firestoreGroups));
-        } catch (e) { console.warn('Cache error', e); }
+        const pending = recentlyCreatedGroupRef.current;
+        let mergedGroups = firestoreGroups;
+        if (pending && Date.now() < pending.expiresAt) {
+          const existsInSnap = firestoreGroups.some((g) => g.id === pending.group.id);
+          if (existsInSnap) {
+            recentlyCreatedGroupRef.current = null;
+          } else {
+            mergedGroups = [pending.group, ...firestoreGroups];
+          }
+        } else if (pending) {
+          recentlyCreatedGroupRef.current = null;
+        }
+
+        setGroups(mergedGroups);
+        safeLocalStorageSet('sjtutor_groups_cache', JSON.stringify(mergedGroups));
 
         // Sync activeGroupId based on availability across all devices
         setActiveGroupId((prev) => {
-          if (prev && firestoreGroups.some((g) => g.id === prev)) return prev;
-          const myJoined = firestoreGroups.filter((g) => g.members && (!!g.members[currentUid] || (userUid && !!g.members[userUid])));
+          if (prev && mergedGroups.some((g) => g.id === prev)) return prev;
+          const myJoined = mergedGroups.filter((g) => g.members && (!!g.members[currentUid] || (userUid && !!g.members[userUid])));
           if (myJoined.length > 0) return myJoined[0].id;
           return '';
         });
@@ -1702,146 +1720,218 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   };
 
   const handleCreateGroupSubmit = async () => {
+    if (isCreatingGroup) return;
     if (!newGroupName.trim() || !newGroupSubject.trim()) {
-      alert('Please provide group name and subject.');
+      triggerToast('Missing Details', 'Please enter both a squad name and a subject.', 'Important Alerts', true);
       return;
     }
 
-    const baseSlug = formatGroupSlug(newGroupName.trim());
-    const existingSame = groups.some((g) => g.id === baseSlug || g.slug === baseSlug);
-    const groupId = existingSame ? `${baseSlug}_${Date.now().toString(36).slice(-4)}` : baseSlug;
-    const finalIconUrl = newGroupIconType !== 'emoji' && newGroupIconUrl.trim() ? newGroupIconUrl.trim() : undefined;
+    setIsCreatingGroup(true);
+    try {
+      const now = Date.now();
+      const baseSlug = formatGroupSlug(newGroupName.trim());
+      const existingSame = groups.some((g) => g.id === baseSlug || g.slug === baseSlug);
+      const groupId = existingSame ? `${baseSlug}_${now.toString(36).slice(-4)}` : baseSlug;
+      const finalIconUrl = newGroupIconType !== 'emoji' && newGroupIconUrl.trim() ? newGroupIconUrl.trim() : undefined;
 
-    // Separate selected members: Friends (direct join, no permission required) vs Other App Scholars (invited)
-    const selectedList = Object.values(selectedGroupMembers);
-    const directFriends = selectedList.filter((m) => m.isFriend);
-    const invitedScholars = selectedList.filter((m) => !m.isFriend);
+      // Separate selected members: Friends (direct join, no permission required) vs Other App Scholars (invited)
+      const selectedList = Object.values(selectedGroupMembers);
+      const directFriends = selectedList.filter((m) => m.isFriend);
+      const invitedScholars = selectedList.filter((m) => !m.isFriend);
 
-    // Initial members: Creator + Friends
-    const initialMembers: Record<string, GroupMember> = {
-      [currentUid]: {
-        uid: currentUid,
-        displayName: currentName,
-        role: 'admin',
-        photoURL: userProfile.photoURL,
-        joinedAt: Date.now()
-      },
-    };
-
-    directFriends.forEach((f) => {
-      initialMembers[f.uid] = {
-        uid: f.uid,
-        displayName: f.displayName,
-        photoURL: f.photoURL,
-        role: 'member',
-        joinedAt: Date.now()
+      // Initial members: Creator + Friends
+      const initialMembers: Record<string, GroupMember> = {
+        [currentUid]: {
+          uid: currentUid,
+          displayName: currentName,
+          role: 'admin',
+          photoURL: userProfile.photoURL,
+          joinedAt: now,
+          lastActive: now,
+        },
       };
-    });
 
-    // Initial invited members: Non-friend app scholars
-    const initialInvited: Record<string, { uid: string; displayName: string; photoURL?: string; invitedAt: number; invitedBy: string; isFriend?: boolean }> = {};
-    invitedScholars.forEach((s) => {
-      initialInvited[s.uid] = {
-        uid: s.uid,
-        displayName: s.displayName,
-        photoURL: s.photoURL,
-        invitedAt: Date.now(),
-        invitedBy: currentUid,
-        isFriend: false
+      directFriends.forEach((f) => {
+        initialMembers[f.uid] = {
+          uid: f.uid,
+          displayName: f.displayName,
+          photoURL: f.photoURL,
+          role: 'member',
+          joinedAt: now,
+        };
+      });
+
+      // Initial invited members: Non-friend app scholars
+      const initialInvited: Record<string, { uid: string; displayName: string; photoURL?: string; invitedAt: number; invitedBy: string; isFriend?: boolean }> = {};
+      invitedScholars.forEach((s) => {
+        initialInvited[s.uid] = {
+          uid: s.uid,
+          displayName: s.displayName,
+          photoURL: s.photoURL,
+          invitedAt: now,
+          invitedBy: currentUid,
+          isFriend: false,
+        };
+      });
+
+      const newGroup: StudyGroup = {
+        id: groupId,
+        slug: groupId,
+        name: newGroupName.trim(),
+        description: newGroupDescription.trim() || `Official study group for ${newGroupSubject.trim()}`,
+        subject: newGroupSubject.trim(),
+        gradeClass: userProfile.grade || 'General',
+        iconEmoji: newGroupEmoji,
+        iconUrl: finalIconUrl,
+        bgColor: newGroupColor,
+        createdBy: currentUid,
+        creatorName: currentName,
+        createdAt: now,
+        updatedAt: now,
+        members: initialMembers,
+        invitedMembers: initialInvited,
+        memberCount: Object.keys(initialMembers).length,
+        isPublic: newGroupIsPublic,
+        inviteCode: 'JOIN' + Math.random().toString(36).substring(2, 6).toUpperCase(),
+        lastMessage: { text: 'Squad created! Welcome members!', senderName: currentName, timestamp: now },
       };
-    });
 
-    const newGroup: StudyGroup = {
-      id: groupId,
-      slug: baseSlug,
-      name: newGroupName.trim(),
-      description: newGroupDescription.trim() || `Official study group for ${newGroupSubject}`,
-      subject: newGroupSubject.trim(),
-      gradeClass: userProfile.grade || 'General',
-      iconEmoji: newGroupEmoji,
-      iconUrl: finalIconUrl,
-      bgColor: newGroupColor,
-      createdBy: currentUid,
-      creatorName: currentName,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      members: initialMembers,
-      invitedMembers: initialInvited,
-      memberCount: Object.keys(initialMembers).length,
-      isPublic: newGroupIsPublic,
-      inviteCode: 'JOIN' + Math.random().toString(36).substring(2, 6).toUpperCase(),
-      lastMessage: { text: 'Group created! Welcome members!', senderName: currentName, timestamp: Date.now() }
-    };
+      // Pin the newly created group locally so any racing onSnapshot never clears or replaces it
+      recentlyCreatedGroupRef.current = { group: newGroup, expiresAt: now + 20000 };
+      setGroups((prev) => [newGroup, ...prev.filter((g) => g.id !== groupId)]);
 
-    setGroups((prev) => [newGroup, ...prev]);
-    setActiveGroupId(groupId);
-
-    await createGroupInFirestore(newGroup);
-
-    // Send notifications to friends added directly (no permission required)
-    directFriends.forEach(async (f) => {
-      await sendNotification(
-        'Added to Study Group 🎉',
-        `${currentName} added you directly to the study group "${newGroup.name}". You have full access to chat and study rooms.`,
-        'Important Alerts',
-        f.uid,
-        undefined,
-        {
-          type: 'group_added',
-          groupId: newGroup.id,
-          groupName: newGroup.name,
-          addedBy: currentName
-        }
-      ).catch((e) => console.warn('Direct friend notif error:', e));
-    });
-
-    // Send notifications to invited scholars (both in-app and outside the app)
-    invitedScholars.forEach(async (inv) => {
-      // 1. In-app notification
-      await sendNotification(
-        'Study Group Invitation 📨',
-        `${currentName} invited you to join "${newGroup.name}". You can Accept or Decline in My Groups.`,
-        'Important Alerts',
-        inv.uid,
-        undefined,
-        {
-          type: 'group_invite',
-          groupId: newGroup.id,
-          groupName: newGroup.name,
-          inviterName: currentName
-        }
-      ).catch((e) => console.warn('Invited scholar in-app notif error:', e));
-
-      // 2. Outside-app browser/system notification
-      try {
-        NotificationService.showLocalNotification(
-          'Study Group Invitation 📨',
-          `${currentName} invited you to join "${newGroup.name}" on SJ Tutor AI.`,
-          'Important Alerts'
+      const createdOk = await createGroupInFirestore(newGroup);
+      if (!createdOk) {
+        recentlyCreatedGroupRef.current = null;
+        setGroups((prev) => prev.filter((g) => g.id !== groupId));
+        triggerToast(
+          'Could Not Create Squad',
+          'Please check your connection and try creating the squad again.',
+          'Important Alerts',
+          true
         );
-      } catch (err) {
-        console.warn('Outside-app notification error:', err);
+        return;
       }
-    });
 
-    const membersAddedCount = directFriends.length;
-    const membersInvitedCount = invitedScholars.length;
-    let toastSummary = `Successfully created ${newGroupIsPublic ? 'public' : 'private'} group "${newGroup.name}"!`;
-    if (membersAddedCount > 0 || membersInvitedCount > 0) {
-      toastSummary += ` Added ${membersAddedCount} friend${membersAddedCount === 1 ? '' : 's'} & invited ${membersInvitedCount} scholar${membersInvitedCount === 1 ? '' : 's'}.`;
+      // Immediately close modal & reset form fields
+      setNewGroupName('');
+      setNewGroupSubject('');
+      setNewGroupDescription('');
+      setNewGroupIconUrl('');
+      setNewGroupIconType('emoji');
+      setSelectedGroupMembers({});
+      setMemberPickerSearch('');
+      setShowCreateModal(false);
+
+      // Seed welcome message inside the newly created squad chat (non-blocking)
+      const welcomeMsg: GroupMessage = {
+        id: `msg_welcome_${now}`,
+        groupId,
+        senderId: currentUid,
+        senderName: currentName,
+        senderAvatar: userProfile.photoURL,
+        text: `🚀 Created "${newGroup.name}" (${newGroup.subject})! Welcome to the squad.`,
+        timestamp: now,
+        type: 'text',
+      };
+      safeLocalStorageSet(`group_msgs_${groupId}`, JSON.stringify([welcomeMsg]));
+      setMessages([welcomeMsg]);
+      sendGroupMessageInFirestore(groupId, welcomeMsg).catch((e) =>
+        console.warn('Welcome message save notice:', e)
+      );
+
+      // Automatically redirect into the newly created group (both desktop & mobile/tablet)
+      setGroupsMainTab('groups');
+      setActiveTab('my');
+      setSearchQuery('');
+      setShowGroupInfo(false);
+      setActiveGroupId(groupId);
+      setShowMobileChat(true);
+      safeLocalStorageSet('sjtutor_active_group_id', groupId);
+      syncBrowserUrl(AppMode.GROUPS, {
+        groupSlug: newGroup.slug || groupId,
+        customTitle: `${newGroup.name} - Study Group | SJ Tutor AI`,
+      });
+      onActiveGroupChange?.(newGroup);
+
+      // Build confirmation summary & fire instant toast + persisted creator notification
+      const membersAddedCount = directFriends.length;
+      const membersInvitedCount = invitedScholars.length;
+      let toastSummary = `Your ${newGroupIsPublic ? 'public' : 'private'} squad "${newGroup.name}" is live and ready!`;
+      if (membersAddedCount > 0 || membersInvitedCount > 0) {
+        toastSummary += ` Added ${membersAddedCount} friend${membersAddedCount === 1 ? '' : 's'} & invited ${membersInvitedCount} scholar${membersInvitedCount === 1 ? '' : 's'}.`;
+      }
+
+      triggerToast('Squad Created! 🚀', toastSummary, 'Important Alerts', true);
+
+      // Persist creator notification to Notification Center (deduped in triggerToast so it won't double-pop)
+      sendNotification(
+        'Squad Created! 🚀',
+        toastSummary,
+        'Important Alerts',
+        currentUid,
+        undefined,
+        {
+          type: 'group_created',
+          groupId: newGroup.id,
+          groupName: newGroup.name,
+        }
+      ).catch((e) => console.warn('Creator notif error:', e));
+
+      // Send notifications to friends added directly (non-blocking)
+      directFriends.forEach((f) => {
+        sendNotification(
+          'Added to Study Group 🎉',
+          `${currentName} added you directly to the study group "${newGroup.name}". You have full access to chat and study rooms.`,
+          'Important Alerts',
+          f.uid,
+          undefined,
+          {
+            type: 'group_added',
+            groupId: newGroup.id,
+            groupName: newGroup.name,
+            addedBy: currentName,
+          }
+        ).catch((e) => console.warn('Direct friend notif error:', e));
+      });
+
+      // Send notifications to invited scholars (non-blocking)
+      invitedScholars.forEach((inv) => {
+        sendNotification(
+          'Study Group Invitation 📨',
+          `${currentName} invited you to join "${newGroup.name}". You can Accept or Decline in My Groups.`,
+          'Important Alerts',
+          inv.uid,
+          undefined,
+          {
+            type: 'group_invite',
+            groupId: newGroup.id,
+            groupName: newGroup.name,
+            inviterName: currentName,
+          }
+        ).catch((e) => console.warn('Invited scholar in-app notif error:', e));
+
+        try {
+          NotificationService.showLocalNotification(
+            'Study Group Invitation 📨',
+            `${currentName} invited you to join "${newGroup.name}" on SJ Tutor AI.`,
+            'Important Alerts'
+          );
+        } catch (err) {
+          console.warn('Outside-app notification error:', err);
+        }
+      });
+    } catch (err) {
+      console.error('Create squad failed:', err);
+      triggerToast(
+        'Could Not Create Squad',
+        'Something went wrong while creating your squad. Please try again.',
+        'Important Alerts',
+        true
+      );
+    } finally {
+      setIsCreatingGroup(false);
     }
-
-    triggerToast('Group Created! 🚀', toastSummary, 'Important Alerts');
-
-    // Reset Form
-    setNewGroupName('');
-    setNewGroupSubject('');
-    setNewGroupDescription('');
-    setNewGroupIconUrl('');
-    setNewGroupIconType('emoji');
-    setSelectedGroupMembers({});
-    setMemberPickerSearch('');
-    setShowCreateModal(false);
   };
 
   // Accept Group Invitation
@@ -3771,16 +3861,20 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
 
               <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
                 <button
+                  type="button"
+                  disabled={isCreatingGroup}
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                  className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
+                  disabled={isCreatingGroup}
                   onClick={handleCreateGroupSubmit}
-                  className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-xs font-bold shadow-lg transition active:scale-95"
+                  className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-lg transition active:scale-95 flex items-center gap-2"
                 >
-                  Create Squad
+                  {isCreatingGroup ? 'Creating Squad...' : 'Create Squad'}
                 </button>
               </div>
             </motion.div>

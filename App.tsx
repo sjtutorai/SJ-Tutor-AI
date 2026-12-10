@@ -2695,11 +2695,29 @@ const App: React.FC = () => {
       }
     } catch (err: any) {
       console.error(err);
+      const rawErrMsg =
+        typeof err === "string"
+          ? err
+          : typeof err?.message === "string"
+          ? err.message
+          : typeof err?.error === "string"
+          ? err.error
+          : typeof err?.error?.message === "string"
+          ? err.error.message
+          : "";
       let errorMessage =
-        err.message || "Failed to generate content. Please try again.";
+        rawErrMsg && rawErrMsg.trim() && rawErrMsg.trim() !== "[object Object]"
+          ? rawErrMsg.trim()
+          : "The AI server encountered a temporary error. Please click Retry.";
       try {
         const parsed = JSON.parse(errorMessage);
-        if (parsed.error?.message) errorMessage = parsed.error.message;
+        if (typeof parsed?.error?.message === "string" && parsed.error.message.trim()) {
+          errorMessage = parsed.error.message.trim();
+        } else if (typeof parsed?.error === "string" && parsed.error.trim()) {
+          errorMessage = parsed.error.trim();
+        } else if (typeof parsed?.message === "string" && parsed.message.trim()) {
+          errorMessage = parsed.message.trim();
+        }
       } catch {
         // Silently fail if not JSON
       }
@@ -2715,9 +2733,11 @@ const App: React.FC = () => {
         errorMessage.toLowerCase().includes("high demand") ||
         errorMessage.toLowerCase().includes("spikes in demand") ||
         errorMessage.toLowerCase().includes("overloaded") ||
-        errorMessage.toLowerCase().includes("temporary")
+        errorMessage.toLowerCase().includes("temporary") ||
+        errorMessage.toLowerCase().includes("timed out") ||
+        errorMessage.toLowerCase().includes("timeout")
       ) {
-        errorMessage = "The AI server is experiencing temporary traffic. Backup failover is engaged—click Retry below to proceed immediately.";
+        errorMessage = "The AI server is experiencing temporary traffic or took too long to respond. Please click Retry below.";
       } else if (
         errorMessage.includes("Generative Language API has not been used") ||
         errorMessage.includes("PERMISSION_DENIED") ||
@@ -4799,7 +4819,7 @@ const App: React.FC = () => {
 
             <button
               onClick={() => setShowQRScanner(true)}
-              className="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-all"
+              className="hidden sm:inline-flex p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-all"
               title="Scan Student ID"
             >
               <QrCode className="w-5 h-5" />
@@ -4809,10 +4829,10 @@ const App: React.FC = () => {
             {((streakData.currentStreak > 0) || (userProfile.streak !== undefined && userProfile.streak > 0)) && (
               <motion.div 
                 whileHover={{ scale: 1.05 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/60 dark:to-indigo-950/60 border border-blue-200/80 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 rounded-xl text-xs font-bold shadow-[0_0_14px_rgba(37,99,235,0.16)] select-none"
+                className="flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/60 dark:to-indigo-950/60 border border-blue-200/80 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 rounded-xl text-xs font-bold shadow-[0_0_14px_rgba(37,99,235,0.16)] select-none whitespace-nowrap shrink-0"
                 title={`${streakData.currentStreak || userProfile.streak} Day Learning Streak`}
               >
-                <span className="text-sm leading-none animate-pulse">🔥</span>
+                <span className="text-xs sm:text-sm leading-none">🔥</span>
                 <span className="font-mono tabular-nums">{streakData.currentStreak || userProfile.streak}</span>
                 <span className="hidden sm:inline text-[11px] font-medium text-blue-600/80 dark:text-blue-300/80">days</span>
               </motion.div>
@@ -4945,7 +4965,7 @@ const App: React.FC = () => {
           </div>
         </header>
 
-        <div className={`flex-1 min-h-0 ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-4 sm:p-5 lg:p-6 custom-scrollbar'}`}>
+        <div className={`flex-1 min-h-0 ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-4 sm:p-5 lg:p-6 pb-28 sm:pb-24 custom-scrollbar'}`}>
           <div className="w-full h-full min-h-0 flex-1 flex flex-col">
             <div style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
               <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">

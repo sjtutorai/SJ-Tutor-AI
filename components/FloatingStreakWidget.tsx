@@ -62,7 +62,6 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'weekly' | 'tiers' | 'roadmap' | 'calendar' | 'leaderboard' | 'guide'>('weekly');
-  const [previewBoardTierId, setPreviewBoardTierId] = useState<string | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
   const [claimStatusMsg, setClaimStatusMsg] = useState<string | null>(null);
@@ -163,8 +162,8 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
     const handleResize = () => {
       setPosition((prev) => {
         if (!prev) return null;
-        const clampedX = Math.max(8, Math.min(window.innerWidth - 64, prev.x));
-        const clampedY = Math.max(8, Math.min(window.innerHeight - 64, prev.y));
+        const clampedX = Math.max(8, Math.min(window.innerWidth - 92, prev.x));
+        const clampedY = Math.max(8, Math.min(window.innerHeight - 108, prev.y));
         if (clampedX !== prev.x || clampedY !== prev.y) {
           return { x: clampedX, y: clampedY };
         }
@@ -202,14 +201,9 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
   const highestStreak = streak.highestStreak || currentStreak;
   const totalLearningDays = streak.streakHistory?.length || (currentStreak > 0 ? currentStreak : 0);
 
-  // Active streak tier and progress
+  // Active streak tier and progress (strictly automatic based on streak level)
   const userTier = useMemo(() => getStreakTier(currentStreak), [currentStreak]);
-  const activeBoardTier: StreakTier = useMemo(() => {
-    if (previewBoardTierId) {
-      return STREAK_TIERS.find((t) => t.id === previewBoardTierId) || userTier;
-    }
-    return userTier;
-  }, [previewBoardTierId, userTier]);
+  const activeBoardTier: StreakTier = userTier;
   const tierProgress = useMemo(() => getStreakTierProgress(currentStreak), [currentStreak]);
   const nextMilestone = useMemo(
     () => STREAK_MILESTONES.find((m) => currentStreak < m.days) || null,
@@ -375,8 +369,8 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
       // Calculate latest position from drag
       const deltaX = e.clientX - dragStart.current.x;
       const deltaY = e.clientY - dragStart.current.y;
-      const finalX = Math.max(8, Math.min(window.innerWidth - 64, dragStart.current.startPosX + deltaX));
-      const finalY = Math.max(8, Math.min(window.innerHeight - 64, dragStart.current.startPosY + deltaY));
+      const finalX = Math.max(8, Math.min(window.innerWidth - 92, dragStart.current.startPosX + deltaX));
+      const finalY = Math.max(8, Math.min(window.innerHeight - 108, dragStart.current.startPosY + deltaY));
       const finalPos = { x: finalX, y: finalY };
       setPosition(finalPos);
 
@@ -405,6 +399,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
   return (
     <>
       {/* Floating Streak Widget Button - Surrounded Circle with Dynamic Tier Icon (Draggable Anywhere) */}
+      {!isOpen && (
       <div
         id="floating-streak-container"
         style={
@@ -412,12 +407,12 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
             ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto', bottom: 'auto' }
             : {}
         }
-        className={`fixed ${!position ? 'bottom-4 right-4 sm:bottom-6 sm:right-6' : ''} z-40 select-none touch-none`}
+        className={`fixed ${!position ? 'bottom-4 right-3 sm:bottom-6 sm:right-6' : ''} z-40 select-none touch-none max-w-[88px]`}
       >
-        <div className="relative group">
-          {/* Floating Hover Card with 24-Hour Progress Bar */}
-          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none whitespace-nowrap z-50 transform scale-95 group-hover:scale-100">
-            <div className="px-3 py-2 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-700/80 text-white min-w-[190px]">
+        <div className="relative group flex flex-col items-center">
+          {/* Floating Hover Card with 24-Hour Progress Bar (anchored right so it never clips off-screen) */}
+          <div className="hidden sm:block absolute bottom-full right-0 mb-3 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none whitespace-nowrap z-50 transform scale-95 group-hover:scale-100">
+            <div className="px-3 py-2 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-700/80 text-white min-w-[196px]">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-amber-400" /> 24h Cycle
@@ -447,7 +442,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
               </div>
             </div>
             {/* Tooltip Arrow */}
-            <div className="w-2.5 h-2.5 bg-slate-900/95 border-r border-b border-slate-700/80 rotate-45 mx-auto -mt-1.5" />
+            <div className="w-2.5 h-2.5 bg-slate-900/95 border-r border-b border-slate-700/80 rotate-45 ml-auto mr-6 -mt-1.5" />
           </div>
 
           <div
@@ -468,7 +463,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                 : 'cursor-grab hover:scale-105 active:scale-95'
             }`}
           >
-            {/* 24-Hour Circular SVG Progress Ring (Visual feedback indicating progress to 24h mark) */}
+            {/* 24-Hour Circular SVG Progress Ring */}
             <svg 
               className="absolute -inset-1.5 w-[68px] h-[68px] -rotate-90 pointer-events-none overflow-visible z-10"
               viewBox="0 0 68 68"
@@ -480,7 +475,6 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                   <stop offset="100%" stopColor={cycleProgress.canClaim ? '#10B981' : '#10B981'} />
                 </linearGradient>
               </defs>
-              {/* Outer track background */}
               <circle
                 cx="34"
                 cy="34"
@@ -497,7 +491,6 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                 stroke="rgba(255, 255, 255, 0.25)"
                 strokeWidth="2.5"
               />
-              {/* Active 24-Hour Progress Fill Stroke */}
               <circle
                 cx="34"
                 cy="34"
@@ -512,13 +505,6 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
               />
             </svg>
 
-            {/* Outer Pulsing Glow Ring */}
-            <span className={`absolute -inset-1 rounded-full bg-white/30 dark:bg-white/20 pointer-events-none ${
-              isNewlyAchievedPulse || cycleProgress.canClaim 
-                ? `animate-ping opacity-100 ring-2 ${userTier.ringColor}` 
-                : 'animate-ping opacity-60'
-            }`} />
-            
             {/* Inner Surrounded Circular Border */}
             <div className="absolute inset-1 rounded-full border border-white/40 dark:border-white/20 pointer-events-none" />
 
@@ -527,29 +513,22 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
               <StreakTierIcon tier={userTier} size="lg" animate={true} className="text-white fill-white/80 drop-shadow-md" />
             </div>
 
-            {/* Floating Number Badge on Circle with Tier Styling */}
-            <div className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 min-w-[22px] h-[22px] bg-slate-950/95 text-white font-mono font-black text-[11px] rounded-full border border-white/50 flex items-center justify-center shadow-lg z-20">
+            {/* Floating Number Badge at top-right (clear of bottom progress pill) */}
+            <div className="absolute -top-2 -right-2 px-1.5 py-0.5 min-w-[22px] h-[22px] bg-slate-950/95 text-white font-mono font-black text-[11px] rounded-full border border-white/50 flex items-center justify-center shadow-lg z-20">
               {currentStreak}
             </div>
 
-            {/* Learned Today Check Indicator */}
+            {/* Learned Today Check Indicator at top-left (clear of bottom progress pill) */}
             {isStudiedToday && (
-              <div className="absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold shadow-md border-2 border-slate-900 z-20">
+              <div className="absolute -top-2 -left-2 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold shadow-md border-2 border-slate-900 z-20">
                 ✓
-              </div>
-            )}
-
-            {/* 24h Ready Indicator Pill */}
-            {cycleProgress.canClaim && (
-              <div className="absolute -bottom-2.5 right-1/2 translate-x-1/2 px-1.5 py-0.5 bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 font-black text-[9px] rounded-full tracking-wider uppercase shadow-md border border-white flex items-center gap-0.5 z-20 animate-bounce pointer-events-none">
-                <Sparkles className="w-2.5 h-2.5" /> READY
               </div>
             )}
           </div>
 
-          {/* Visual 24-Hour Progress Bar Mini Pill underneath widget for immediate feedback */}
-          <div className="mt-1 flex flex-col items-center pointer-events-none select-none">
-            <div className="w-[62px] h-2 bg-slate-950/90 backdrop-blur-md rounded-full p-0.5 border border-white/40 shadow-lg overflow-hidden">
+          {/* Cleanly spaced 24-Hour Progress Mini Pill underneath circle (never clips or overlaps ring) */}
+          <div className="mt-2 flex flex-col items-center pointer-events-none select-none max-w-[84px]">
+            <div className="w-[62px] h-1.5 bg-slate-950/90 backdrop-blur-md rounded-full p-0.5 border border-white/40 shadow-md overflow-hidden">
               <div 
                 className={`h-full rounded-full transition-all duration-700 ${
                   cycleProgress.canClaim
@@ -559,12 +538,19 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                 style={{ width: `${Math.max(6, cycleProgress.progressPercent)}%` }}
               />
             </div>
-            <span className="text-[9px] font-mono font-black text-white bg-slate-950/85 px-1.5 py-0.5 rounded-md shadow-md mt-0.5 border border-white/20 whitespace-nowrap">
-              {cycleProgress.canClaim ? '24h Unlocked 🎯' : `${cycleProgress.progressPercent}% to 24h`}
+            <span
+              className={`text-[8.5px] font-mono font-black px-1.5 py-0.5 rounded-md shadow-md mt-1 border whitespace-nowrap max-w-full truncate ${
+                cycleProgress.canClaim
+                  ? 'bg-emerald-500 text-slate-950 border-white'
+                  : 'text-white bg-slate-950/90 border-white/20'
+              }`}
+            >
+              {cycleProgress.canClaim ? '24h Ready' : `${cycleProgress.progressPercent}% • 24h`}
             </span>
           </div>
         </div>
       </div>
+      )}
 
       {/* Streak Increase Celebration Modal */}
       <AnimatePresence>
@@ -633,8 +619,8 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
               transition={{ duration: 0.2 }}
               className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[92vh] flex flex-col"
             >
-              {/* Header Hero Banner with Dynamic Tier Gradient */}
-              <div className={`relative p-5 sm:p-6 bg-gradient-to-br ${activeBoardTier.gradient} text-white overflow-hidden shrink-0 transition-all duration-500`}>
+              {/* Header Hero Banner with Dynamic Tier Gradient (compact so scrollable body has generous room) */}
+              <div className={`relative p-4 sm:p-5 bg-gradient-to-br ${activeBoardTier.gradient} text-white overflow-hidden shrink-0 transition-all duration-500`}>
                 <motion.div
                   animate={{ rotate: 360, scale: [1, 1.08, 1] }}
                   transition={{ duration: 22, repeat: Infinity, ease: 'linear' }}
@@ -642,47 +628,38 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                 />
                 <div className="absolute -bottom-10 -left-10 w-48 h-48 bg-black/15 rounded-full blur-2xl pointer-events-none" />
 
-                <div className="relative flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-3.5">
+                <div className="relative flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <AnimatedStreakLevelCrest
                       tier={activeBoardTier}
                       size="md"
                       isUnlocked={currentStreak >= activeBoardTier.minDays}
                       isCurrent={activeBoardTier.id === userTier.id}
                     />
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-2xl sm:text-3xl font-black tracking-tight font-mono tabular-nums">
+                        <h2 className="text-xl sm:text-2xl font-black tracking-tight font-mono tabular-nums">
                           {activeBoardTier.emoji} {currentStreak} Day Streak
                         </h2>
                         {isStudiedToday && (
-                          <span className="px-2 py-0.5 bg-emerald-500/90 text-white text-[11px] font-bold rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs">
+                          <span className="px-2 py-0.5 bg-emerald-500/90 text-white text-[10px] font-bold rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs whitespace-nowrap">
                             <CheckCircle2 className="w-3 h-3" /> Done Today
                           </span>
                         )}
-                        {activeBoardTier.id !== userTier.id && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewBoardTierId(null)}
-                            className="px-2 py-0.5 bg-slate-950/75 hover:bg-slate-950 text-amber-300 text-[10px] font-extrabold rounded-md uppercase tracking-wider cursor-pointer"
-                          >
-                            Previewing {activeBoardTier.levelLabel} • Reset
-                          </button>
-                        )}
                       </div>
                       <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <span className="px-2 py-0.5 bg-black/25 text-white rounded-md text-xs font-black tracking-wider uppercase backdrop-blur-xs">
+                        <span className="px-2 py-0.5 bg-black/25 text-white rounded-md text-[11px] font-black tracking-wider uppercase backdrop-blur-xs">
                           {activeBoardTier.boardTitle}
                         </span>
                         <span className="text-xs text-white/90 font-medium">
-                          {activeBoardTier.title} • Level {activeBoardTier.tierRank} of {STREAK_TIERS.length}
+                          Level {activeBoardTier.tierRank} of {STREAK_TIERS.length} • 24h Cycle: {cycleProgress.canClaim ? 'Ready!' : cycleProgress.formattedRemaining}
                         </span>
                       </div>
                     </div>
                   </div>
 
                   {/* Header Controls */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => setSoundEnabled(!soundEnabled)}
                       title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
@@ -708,86 +685,22 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                 </div>
 
                 {/* Progress towards Next Tier */}
-                <div className="mt-4 pt-3.5 border-t border-white/20">
-                  <div className="flex justify-between items-center text-xs font-semibold mb-1">
+                <div className="mt-3.5 pt-3 border-t border-white/20">
+                  <div className="flex flex-wrap justify-between items-center gap-1 text-xs font-semibold mb-1.5">
                     <span className="text-white/95 flex items-center gap-1">
-                      <Trophy className="w-3.5 h-3.5 text-yellow-200" /> 
+                      <Trophy className="w-3.5 h-3.5 text-yellow-200 shrink-0" /> 
                       {tierProgress.nextTier 
-                        ? `Next Icon Tier: ${tierProgress.nextTier.emoji} ${tierProgress.nextTier.name} (${tierProgress.daysToNext} days left)`
+                        ? `Next Icon Tier: ${tierProgress.nextTier.emoji} ${tierProgress.nextTier.name} (${tierProgress.daysToNext}d left)`
                         : `Max Tier Unlocked: ${userTier.emoji} ${userTier.name}`
                       }
                     </span>
-                    <span className="font-mono text-yellow-200">{tierProgress.percentage}%</span>
+                    <span className="font-mono text-yellow-200 shrink-0">{tierProgress.percentage}%</span>
                   </div>
-                  <div className="w-full h-2.5 bg-black/25 rounded-full overflow-hidden p-0.5">
+                  <div className="w-full h-2 bg-black/25 rounded-full overflow-hidden p-0.5">
                     <div 
                       className="h-full bg-gradient-to-r from-yellow-300 via-white to-yellow-200 rounded-full transition-all duration-500 shadow-xs"
                       style={{ width: `${tierProgress.percentage}%` }}
                     />
-                  </div>
-                </div>
-
-                {/* 24-Hour Next Streak Increment Progress Card */}
-                <div className="mt-3.5 p-3.5 rounded-2xl bg-black/35 backdrop-blur-md border border-white/25 shadow-lg">
-                  {/* Card Title & Percentage */}
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-1.5 font-bold text-xs text-white">
-                      <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span>24-Hour Next Streak Increment</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-black text-xs text-amber-200">
-                        {cycleProgress.progressPercent}%
-                      </span>
-                      {cycleProgress.canClaim ? (
-                        <span className="px-2.5 py-0.5 bg-emerald-400 text-emerald-950 font-black text-[10px] rounded-full uppercase tracking-wider shadow-xs animate-pulse flex items-center gap-1">
-                          <Sparkles className="w-3 h-3" /> Ready to Claim
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 bg-white/15 text-white/90 font-mono text-[10px] font-bold rounded-md">
-                          {cycleProgress.formattedRemaining} left
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Visual Progress Bar with Multi-stop Gradient & Shimmer */}
-                  <div className="relative w-full h-3 bg-black/40 rounded-full p-0.5 border border-white/20 overflow-hidden shadow-inner">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ease-out shadow-xs relative overflow-hidden ${
-                        cycleProgress.canClaim
-                          ? 'bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400 animate-pulse'
-                          : 'bg-gradient-to-r from-sky-400 via-amber-400 to-emerald-400'
-                      }`}
-                      style={{ width: `${Math.max(4, cycleProgress.progressPercent)}%` }}
-                    />
-                  </div>
-
-                  {/* 24-Hour Milestone Ticks */}
-                  <div className="flex justify-between items-center text-[10px] font-semibold text-white/70 mt-1.5 px-0.5">
-                    <span>0h (Start)</span>
-                    <span className="hidden sm:inline">6h (25%)</span>
-                    <span>12h (Halfway)</span>
-                    <span className="hidden sm:inline">18h (75%)</span>
-                    <span className={cycleProgress.canClaim ? 'text-emerald-300 font-bold' : ''}>
-                      24h ({cycleProgress.canClaim ? 'Unlocked! 🎯' : 'Increment'})
-                    </span>
-                  </div>
-
-                  {/* Explanatory Educational Feedback */}
-                  <div className="mt-2.5 pt-2 border-t border-white/15 flex items-start gap-2 text-[11px] text-white/90 leading-tight">
-                    <span className="text-sm shrink-0">{cycleProgress.canClaim ? '🚀' : '💡'}</span>
-                    <p>
-                      {cycleProgress.canClaim ? (
-                        <span>
-                          <strong className="text-emerald-300 font-bold">24-hour cycle completed!</strong> Complete any study activity (quiz, AI Tutor query, study timer, or flashcards) now to claim <strong className="text-amber-200">Day {currentStreak + 1}</strong>!
-                        </span>
-                      ) : (
-                        <span>
-                          <strong className="text-amber-200">Current cycle in progress:</strong> Next streak increase unlocks in <strong className="font-mono text-white">{cycleProgress.hours}h {cycleProgress.minutes}m {cycleProgress.seconds}s</strong>. Study anytime to maintain continuous learning!
-                        </span>
-                      )}
-                    </p>
                   </div>
                 </div>
               </div>
@@ -909,41 +822,41 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                         </button>
                       </div>
 
-                      {/* Quick 9-Level Study Streak Board Switcher */}
-                      <div className="grid grid-cols-9 gap-1 my-3">
-                        {STREAK_TIERS.map((t) => {
-                          const unlocked = currentStreak >= t.minDays;
-                          const selected = activeBoardTier.id === t.id;
-                          return (
-                            <motion.button
-                              key={t.id}
-                              type="button"
-                              whileHover={{ y: -2, scale: 1.05 }}
-                              whileTap={{ scale: 0.95 }}
-                              onClick={() =>
-                                setPreviewBoardTierId(t.id === userTier.id ? null : t.id)
-                              }
-                              className={`py-1.5 px-1 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center ${
-                                selected
-                                  ? `bg-gradient-to-b ${t.gradient} text-white border-white shadow-md`
-                                  : unlocked
-                                  ? 'bg-slate-800/90 border-slate-600 text-white hover:border-amber-400'
-                                  : 'bg-slate-900/60 border-slate-800 text-slate-400 opacity-75 hover:opacity-100'
-                              }`}
-                              title={`Preview ${t.boardTitle} (${t.minDays}+ Days)`}
-                            >
-                              <span className="text-xs leading-none">{t.emoji}</span>
-                              <span className="text-[9px] font-mono font-extrabold mt-0.5">
-                                L{t.tierRank}
-                              </span>
-                            </motion.button>
-                          );
-                        })}
+                      {/* Automatic 9-Level Study Streak Progression Strip (Read-Only) */}
+                      <div className="my-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400">
+                          <span>Automatic Streak Icon Progression</span>
+                          <span>Auto-upgrades on level up</span>
+                        </div>
+                        <div className="grid grid-cols-3 sm:grid-cols-9 gap-1.5">
+                          {STREAK_TIERS.map((t) => {
+                            const unlocked = currentStreak >= t.minDays;
+                            const isCurrentTier = userTier.id === t.id;
+                            return (
+                              <div
+                                key={t.id}
+                                className={`py-1.5 px-1 rounded-xl border text-center transition-all flex flex-col items-center select-none ${
+                                  isCurrentTier
+                                    ? `bg-gradient-to-b ${t.gradient} text-white border-white shadow-md`
+                                    : unlocked
+                                    ? 'bg-slate-800/90 border-emerald-500/50 text-white'
+                                    : 'bg-slate-900/60 border-slate-800 text-slate-500 opacity-65'
+                                }`}
+                                title={`${t.boardTitle} (${t.minDays}+ Days) — ${isCurrentTier ? 'Active Level' : unlocked ? 'Unlocked' : 'Locked'}`}
+                              >
+                                <span className="text-xs leading-none">{t.emoji}</span>
+                                <span className="text-[9px] font-mono font-extrabold mt-0.5">
+                                  L{t.tierRank}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       {/* Tier progress bar */}
                       <div className="space-y-1.5 pt-2 border-t border-white/10">
-                        <div className="flex justify-between items-center text-[11px] font-semibold text-slate-300">
+                        <div className="flex flex-wrap justify-between items-center gap-1 text-[11px] font-semibold text-slate-300">
                           <span>Progress to Next Study Streak Board Level:</span>
                           <span className="font-mono text-yellow-400">
                             {tierProgress.nextTier
@@ -964,15 +877,16 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
 
                     {/* Animated Weekly Study Streak Board View */}
                     <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800">
-                      <div className="flex items-center justify-between mb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <CalendarIcon className="w-4 h-4 text-amber-500" />
+                          <CalendarIcon className="w-4 h-4 text-amber-500 shrink-0" />
                           <span>Weekly Study Streak Board ({activeBoardTier.levelLabel})</span>
                         </h3>
                         <span className="text-xs text-slate-500 font-medium">Mon – Sun</span>
                       </div>
 
-                      <div className="grid grid-cols-7 gap-2 sm:gap-3">
+                      <div className="overflow-x-auto pb-1 -mx-1 px-1">
+                        <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 min-w-[420px]">
                         {currentWeek.map((day, idx) => (
                           <motion.div
                             key={`${day.dateStr}-${activeBoardTier.id}`}
@@ -1016,6 +930,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                             </span>
                           </motion.div>
                         ))}
+                        </div>
                       </div>
                     </div>
 
@@ -1139,17 +1054,17 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                   </div>
                 )}
 
-                {/* TAB 2: 9 STUDY STREAK BOARD LEVELS ROADMAP */}
+                {/* TAB 2: 9 STUDY STREAK BOARD LEVELS ROADMAP (AUTOMATIC PROGRESSION) */}
                 {activeTab === 'tiers' && (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                           <Crown className="w-4 h-4 text-amber-500" />
                           <span>9 Study Streak Board Levels &amp; Animated Crests</span>
                         </h3>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          Click any level card below to preview its animated Study Streak Board theme and crest!
+                          Your streak icon and Study Streak Board update automatically as your streak levels up.
                         </p>
                       </div>
                       <StreakBadgePill streakCount={currentStreak} size="sm" showTitle={true} />
@@ -1158,7 +1073,6 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       {STREAK_TIERS.map((tier, idx) => {
                         const isCurrent = userTier.id === tier.id;
-                        const isPreviewing = activeBoardTier.id === tier.id;
                         const isUnlocked = currentStreak >= tier.minDays;
                         const daysRemaining = Math.max(0, tier.minDays - currentStreak);
 
@@ -1168,33 +1082,15 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                             initial={{ opacity: 0, y: 14 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.35, delay: idx * 0.04 }}
-                            whileHover={{ y: -3 }}
-                            onClick={() =>
-                              setPreviewBoardTierId(tier.id === userTier.id ? null : tier.id)
-                            }
-                            className={`relative p-4 rounded-2xl border-2 transition-all cursor-pointer overflow-hidden ${
-                              isPreviewing
+                            className={`relative p-4 rounded-2xl border-2 transition-all overflow-hidden ${
+                              isCurrent
                                 ? `bg-gradient-to-br ${tier.boardBgGradient} ${tier.boardCardBorder} shadow-lg`
                                 : isUnlocked
-                                ? 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                                : 'bg-slate-50/70 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/70 opacity-80 hover:opacity-100'
+                                ? 'bg-white dark:bg-slate-800/80 border-emerald-200/80 dark:border-emerald-800/50'
+                                : 'bg-slate-50/70 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/70 opacity-80'
                             }`}
                           >
-                            {/* Current / Preview Badge Tag */}
-                            <div className="absolute top-3 right-3 flex items-center gap-1">
-                              {isCurrent && (
-                                <span className="px-2 py-0.5 bg-amber-500 text-white font-black text-[10px] rounded-full uppercase tracking-wider shadow-xs">
-                                  Active Level
-                                </span>
-                              )}
-                              {isPreviewing && !isCurrent && (
-                                <span className="px-2 py-0.5 bg-slate-900 text-amber-300 font-black text-[10px] rounded-full uppercase tracking-wider shadow-xs">
-                                  Previewing
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-start gap-3.5">
+                            <div className="flex items-start gap-3">
                               <AnimatedStreakLevelCrest
                                 tier={tier}
                                 size="sm"
@@ -1203,10 +1099,15 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                               />
 
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 flex-wrap pr-16">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
                                   <span className="font-extrabold text-sm text-slate-900 dark:text-white">
                                     {tier.emoji} {tier.boardTitle}
                                   </span>
+                                  {isCurrent && (
+                                    <span className="px-2 py-0.5 bg-amber-500 text-white font-black text-[10px] rounded-full uppercase tracking-wider shadow-xs whitespace-nowrap shrink-0">
+                                      Active Level
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-0.5">
                                   {tier.title} ({tier.minDays === 0 ? '0–2' : tier.maxDays ? `${tier.minDays}–${tier.maxDays}` : '365+'} Days)
@@ -1223,11 +1124,11 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                                 <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px]">
                                   {isCurrent ? (
                                     <span className="font-bold text-amber-600 dark:text-amber-400">
-                                      Currently Equipped Board
+                                      Active Icon (Auto-Upgrades)
                                     </span>
                                   ) : isUnlocked ? (
                                     <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                                      <CheckCircle2 className="w-3 h-3" /> Unlocked • Click to Preview
+                                      <CheckCircle2 className="w-3 h-3" /> Level Completed
                                     </span>
                                   ) : (
                                     <span className="font-bold text-slate-400 flex items-center gap-1">
@@ -1269,7 +1170,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                         return (
                           <div
                             key={milestone.days}
-                            className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
+                            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all ${
                               isClaimed
                                 ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/40 text-emerald-900 dark:text-emerald-300'
                                 : isUnlocked
@@ -1279,16 +1180,16 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                                 : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-70'
                             }`}
                           >
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
                               <div className="text-2xl shrink-0 p-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-2xs border border-slate-100 dark:border-slate-700">
                                 {milestone.badge}
                               </div>
-                              <div>
-                                <div className="flex items-center gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <h4 className="font-bold text-sm text-slate-900 dark:text-white">
                                     {milestone.title}
                                   </h4>
-                                  <span className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-[11px] font-mono font-bold">
+                                  <span className="px-2 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-[11px] font-mono font-bold whitespace-nowrap">
                                     {milestone.days} Days
                                   </span>
                                 </div>
@@ -1394,24 +1295,24 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                                     : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-800'
                                 }`}
                               >
-                                <div className="flex items-center gap-3">
-                                  <div className="w-7 text-center font-black text-sm text-slate-500 dark:text-slate-400 font-mono">
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                  <div className="w-7 text-center font-black text-sm text-slate-500 dark:text-slate-400 font-mono shrink-0">
                                     {index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `#${index + 1}`}
                                   </div>
-                                  <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center font-bold text-xs overflow-hidden">
+                                  <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
                                     {item.photoURL ? (
                                       <img src={item.photoURL} alt={item.displayName} className="w-full h-full object-cover" />
                                     ) : (
                                       item.displayName.charAt(0).toUpperCase()
                                     )}
                                   </div>
-                                  <div>
+                                  <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
-                                      <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
+                                      <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
                                         {item.displayName}
                                       </span>
                                       {isMe && (
-                                        <span className="px-1.5 py-0.2 bg-amber-200 dark:bg-amber-900 text-amber-800 dark:text-amber-200 text-[10px] font-bold rounded">
+                                        <span className="px-1.5 py-0.2 bg-amber-200 dark:bg-amber-900 text-amber-800 dark:text-amber-200 text-[10px] font-bold rounded shrink-0">
                                           You
                                         </span>
                                       )}
@@ -1422,7 +1323,9 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                                   </div>
                                 </div>
 
-                                <StreakBadgePill streakCount={item.currentStreak} size="sm" />
+                                <div className="shrink-0 ml-2">
+                                  <StreakBadgePill streakCount={item.currentStreak} size="sm" />
+                                </div>
                               </div>
                             );
                           })

@@ -65,6 +65,54 @@ let cachedStatus: KeyManagerStatus = {
   ],
 };
 
+function extractErrorMessage(raw: unknown, fallback: string): string {
+  if (!raw) return fallback;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === "[object Object]") return fallback;
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        return extractErrorMessage(JSON.parse(trimmed), fallback);
+      } catch {
+        return trimmed;
+      }
+    }
+    return trimmed;
+  }
+  if (raw instanceof Error) {
+    return extractErrorMessage(raw.message, fallback);
+  }
+  if (typeof raw === "object") {
+    const obj = raw as Record<string, any>;
+    const code = typeof obj.code === "string" ? obj.code.toUpperCase() : "";
+    if (
+      code.includes("TIMEOUT") ||
+      code === "504" ||
+      obj.status === 504 ||
+      obj.statusCode === 504
+    ) {
+      return "The AI server took too long to respond. Please click Retry.";
+    }
+    if (obj.error !== undefined && obj.error !== raw) {
+      const nested = extractErrorMessage(obj.error, "");
+      if (nested) return nested;
+    }
+    if (typeof obj.message === "string" && obj.message.trim() && obj.message.trim() !== "[object Object]") {
+      return extractErrorMessage(obj.message, fallback);
+    }
+    if (typeof obj.details === "string" && obj.details.trim()) {
+      return obj.details.trim();
+    }
+    if (typeof obj.statusMessage === "string" && obj.statusMessage.trim()) {
+      return obj.statusMessage.trim();
+    }
+    if (code) {
+      return `${fallback} (${code})`;
+    }
+  }
+  return fallback;
+}
+
 function resolveAnswerIdxClient(rawIndex: unknown, options: string[]): number | null {
   const optionsLength = options.length;
   if (typeof rawIndex === "number" && Number.isInteger(rawIndex)) {
@@ -199,8 +247,8 @@ async function fetchWithWarmupRetry(
 
   const isTransientGatewayError =
     res.status === 502 ||
+    res.status === 503 ||
     res.status === 504 ||
-    (res.status === 503 && !contentType.includes("application/json")) ||
     (res.status >= 500 && isNonJsonError);
 
   if (retries > 0 && isTransientGatewayError) {
@@ -237,7 +285,8 @@ async function safeReadJsonResponse(res: Response, actionLabel: string): Promise
     );
   }
   if (!res.ok) {
-    throw new Error(parsed?.error || parsed?.message || `${actionLabel} failed (HTTP ${res.status}). Please click Retry.`);
+    const fallback = `${actionLabel} failed (HTTP ${res.status}). Please click Retry.`;
+    throw new Error(extractErrorMessage(parsed?.error ?? parsed?.message ?? parsed, fallback));
   }
   return parsed;
 }
@@ -311,7 +360,7 @@ async function* parseSSEStream(response: Response): AsyncGenerator<{ text?: stri
         }
 
         if (parsed?.error) {
-          throw new Error(parsed.error);
+          throw new Error(extractErrorMessage(parsed.error, "The AI stream encountered an error. Please click Retry."));
         }
         if (parsed?.text !== undefined) {
           if (parsed.text) receivedAnyText = true;
@@ -330,7 +379,7 @@ async function* parseSSEStream(response: Response): AsyncGenerator<{ text?: stri
           console.debug("[SSE trailing chunk parse notice]:", e?.message || e);
         }
         if (parsed?.error) {
-          throw new Error(parsed.error);
+          throw new Error(extractErrorMessage(parsed.error, "The AI stream encountered an error. Please click Retry."));
         }
         if (parsed?.text) {
           receivedAnyText = true;
@@ -372,7 +421,7 @@ export const GeminiService = {
 
     const data = await safeReadJsonResponse(res, "Note AI");
     if (!data.success) {
-      throw new Error(data.error || "Failed to process note");
+      throw new Error(extractErrorMessage(data.error, "Failed to process note"));
     }
     return data.text || "";
   },
@@ -392,7 +441,7 @@ export const GeminiService = {
 
     const data = await safeReadJsonResponse(res, "Note Template");
     if (!data.success) {
-      throw new Error(data.error || "Failed to generate note template");
+      throw new Error(extractErrorMessage(data.error, "Failed to generate note template"));
     }
     return data.text || "";
   },
@@ -418,7 +467,7 @@ export const GeminiService = {
 
     const data = await safeReadJsonResponse(res, "AI Notes");
     if (!data.success) {
-      throw new Error(data.error || "Failed to generate AI notes");
+      throw new Error(extractErrorMessage(data.error, "Failed to generate AI notes"));
     }
     return data.text || "";
   },
@@ -454,7 +503,7 @@ export const GeminiService = {
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!res.ok || !contentType.includes("text/event-stream")) {
       const errData = await safeReadJsonResponse(res, "Summary Stream");
-      throw new Error(errData?.error || `Failed to start summary stream (HTTP ${res.status})`);
+      throw new Error(extractErrorMessage(errData?.error, `Failed to start summary stream (HTTP ${res.status})`));
     }
 
     return parseSSEStream(res);
@@ -480,7 +529,7 @@ export const GeminiService = {
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!res.ok || !contentType.includes("text/event-stream")) {
       const errData = await safeReadJsonResponse(res, "Homework Stream");
-      throw new Error(errData?.error || `Failed to start homework stream (HTTP ${res.status})`);
+      throw new Error(extractErrorMessage(errData?.error, `Failed to start homework stream (HTTP ${res.status})`));
     }
 
     return parseSSEStream(res);
@@ -527,7 +576,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Quiz Generation");
     if (!body.success) {
-      throw new Error(body.error || "Failed to generate quiz");
+      throw new Error(extractErrorMessage(body.error, "Failed to generate quiz. Please click Retry."));
     }
     return validateAndNormalizeQuizClient(body.questions, count);
   },
@@ -547,7 +596,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Study Timetable");
     if (!body.success) {
-      throw new Error(body.error || "Failed to generate timetable");
+      throw new Error(extractErrorMessage(body.error, "Failed to generate timetable"));
     }
     return body.timetable || [];
   },
@@ -567,7 +616,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Update Timetable");
     if (!body.success) {
-      throw new Error(body.error || "Failed to update timetable");
+      throw new Error(extractErrorMessage(body.error, "Failed to update timetable"));
     }
     return body.timetable || [];
   },
@@ -721,7 +770,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Smart Timetable");
     if (!body.success) {
-      throw new Error(body.error || "Failed to generate smart timetable");
+      throw new Error(extractErrorMessage(body.error, "Failed to generate smart timetable"));
     }
 
     const cleanSessions = validateAndSanitizeSessions(body.sessions || []);
@@ -818,7 +867,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Tutor Chat");
     if (!body.success) {
-      throw new Error(body.error || "Failed to chat with tutor");
+      throw new Error(extractErrorMessage(body.error, "Failed to chat with tutor"));
     }
     return body.text || "";
   },
@@ -851,7 +900,7 @@ export const GeminiService = {
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!res.ok || !contentType.includes("text/event-stream")) {
       const errData = await safeReadJsonResponse(res, "Tutor Stream");
-      throw new Error(errData?.error || `Failed to start tutor stream (HTTP ${res.status})`);
+      throw new Error(extractErrorMessage(errData?.error, `Failed to start tutor stream (HTTP ${res.status})`));
     }
 
     return parseSSEStream(res);
@@ -873,7 +922,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Payment Validation");
     if (!body.success) {
-      throw new Error(body.error || "Failed to validate payment");
+      throw new Error(extractErrorMessage(body.error, "Failed to validate payment"));
     }
     return { isValid: body.isValid, reason: body.reason };
   },
@@ -893,7 +942,7 @@ export const GeminiService = {
 
     const body = await safeReadJsonResponse(res, "Group AI Tutor");
     if (!body.success) {
-      throw new Error(body.error || "Failed to get group tutor response");
+      throw new Error(extractErrorMessage(body.error, "Failed to get group tutor response"));
     }
     return body.text || "";
   },

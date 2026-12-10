@@ -94,7 +94,7 @@ interface NotificationContextProps {
   deleteNotification: (id: string) => Promise<void>;
   sendNotification: (title: string, body: string, category: NotificationCategory, targetUser: string, link?: string, metadata?: any) => Promise<boolean>;
   sendBulkNotification: (title: string, body: string, category: NotificationCategory, targetType: 'all' | 'selected' | 'class', targetValue: string[], scheduledTime?: number) => Promise<boolean>;
-  triggerToast: (title: string, body: string, category?: string) => void;
+  triggerToast: (title: string, body: string, category?: string, force?: boolean) => void;
   isAdminUser: boolean;
   setupFCM: (user: User) => Promise<void>;
   isNotificationsMuted: boolean;
@@ -231,21 +231,35 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, [isNotificationsMuted]);
 
   const toastSeqRef = useRef<number>(0);
+  const recentToastKeysRef = useRef<Map<string, number>>(new Map());
 
-  const triggerToast = (title: string, body: string, category = 'Important Alerts') => {
-    if (isMutedRef.current) {
-      return; // Do not disturb during Deep Work Focus Mode
+  const triggerToast = (title: string, body: string, category = 'Important Alerts', force = false) => {
+    if (isMutedRef.current && !force) {
+      return; // Do not disturb during Deep Work Focus Mode unless explicitly forced
     }
+    const now = Date.now();
+    const dedupeKey = `${title}::${body}`;
+    const lastShown = recentToastKeysRef.current.get(dedupeKey);
+    if (lastShown && now - lastShown < 3500) {
+      return;
+    }
+    recentToastKeysRef.current.set(dedupeKey, now);
+    if (recentToastKeysRef.current.size > 30) {
+      for (const [k, ts] of recentToastKeysRef.current.entries()) {
+        if (now - ts > 10000) recentToastKeysRef.current.delete(k);
+      }
+    }
+
     toastSeqRef.current += 1;
-    const id = `toast-${Date.now()}-${toastSeqRef.current}-${Math.random().toString(36).slice(2, 7)}`;
+    const id = `toast-${now}-${toastSeqRef.current}-${Math.random().toString(36).slice(2, 7)}`;
     const newToast: ActiveToast = { id, title, body, category };
     setActiveToasts((prev) => [...prev.filter((t) => t.id !== id), newToast]);
     setTimeout(() => {
       setActiveToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    }, 5000);
   };
 
-  const triggerToastRef = useRef<(title: string, body: string, category?: string) => void>(() => {});
+  const triggerToastRef = useRef<(title: string, body: string, category?: string, force?: boolean) => void>(() => {});
   
   useEffect(() => {
     triggerToastRef.current = triggerToast;
@@ -1107,8 +1121,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     >
       {children}
 
-      {/* FIXED TOAST NOTIFICATION OVERLAY (TOP-RIGHT) */}
-      <div className="fixed top-5 right-5 z-[99999] w-full max-w-sm flex flex-col gap-3 pointer-events-none px-4 sm:px-0">
+      {/* FIXED TOAST NOTIFICATION OVERLAY (TOP-RIGHT / RESPONSIVE MOBILE) */}
+      <div className="fixed top-4 left-3 right-3 sm:left-auto sm:top-5 sm:right-5 z-[99999] sm:w-full sm:max-w-sm flex flex-col gap-3 pointer-events-none">
         <AnimatePresence>
           {activeToasts.map((toast) => {
             let Icon = Bell;

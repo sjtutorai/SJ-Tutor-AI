@@ -496,6 +496,13 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
   isUnlocked = true,
   isCurrent = false,
 }) => {
+  const wrapperPadding = {
+    sm: 'p-1.5',
+    md: 'p-2',
+    lg: 'p-2',
+    xl: 'p-2.5',
+  };
+
   const containerSizes = {
     sm: 'w-11 h-11 rounded-xl',
     md: 'w-14 h-14 rounded-2xl',
@@ -511,8 +518,8 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
   };
 
   return (
-    <div className="relative inline-flex items-center justify-center shrink-0">
-      {/* Level-dependent outer rotating orbital ring for Level 3+ */}
+    <div className={`relative inline-flex items-center justify-center shrink-0 ${wrapperPadding[size]}`}>
+      {/* Level-dependent outer rotating orbital ring for Level 3+ (contained within wrapper bounds) */}
       {isUnlocked && tier.tierRank >= 3 && (
         <motion.div
           animate={{ rotate: 360 }}
@@ -521,19 +528,19 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
             repeat: Infinity,
             ease: 'linear',
           }}
-          className={`absolute -inset-1.5 rounded-2xl border border-dashed pointer-events-none ${tier.borderColor} opacity-75`}
+          className={`absolute inset-0.5 rounded-2xl border border-dashed pointer-events-none ${tier.borderColor} opacity-75`}
         />
       )}
 
-      {/* Counter-rotating second ring for high tiers (Level 6+) */}
+      {/* Counter-rotating second ring for high tiers (Level 6+, contained within wrapper bounds) */}
       {isUnlocked && tier.tierRank >= 6 && (
         <motion.div
-          animate={{ rotate: -360, scale: [1, 1.06, 1] }}
+          animate={{ rotate: -360, scale: [0.98, 1.02, 0.98] }}
           transition={{
             rotate: { duration: 10, repeat: Infinity, ease: 'linear' },
             scale: { duration: 2.4, repeat: Infinity, ease: 'easeInOut' },
           }}
-          className={`absolute -inset-2.5 rounded-3xl border pointer-events-none ${tier.borderColor} opacity-45`}
+          className={`absolute inset-0 rounded-3xl border pointer-events-none ${tier.borderColor} opacity-45`}
         />
       )}
 
@@ -541,17 +548,17 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
       {(isCurrent || (isUnlocked && tier.tierRank >= 2)) && (
         <motion.div
           animate={{
-            scale: [0.95, 1.18, 0.95],
-            opacity: isCurrent ? [0.45, 0.85, 0.45] : [0.25, 0.55, 0.25],
+            scale: [0.92, 1.06, 0.92],
+            opacity: isCurrent ? [0.4, 0.75, 0.4] : [0.2, 0.45, 0.2],
           }}
           transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
-          className={`absolute inset-0 rounded-2xl bg-gradient-to-tr ${tier.gradient} blur-md pointer-events-none`}
+          className={`absolute inset-1.5 rounded-2xl bg-gradient-to-tr ${tier.gradient} blur-md pointer-events-none`}
         />
       )}
 
       {/* Core Crest Box */}
       <motion.div
-        whileHover={{ scale: 1.08, rotate: 3 }}
+        whileHover={{ scale: 1.06, rotate: 2 }}
         transition={{ duration: 0.18 }}
         className={`relative ${containerSizes[size]} bg-gradient-to-tr ${tier.gradient} flex items-center justify-center text-white shadow-lg ${tier.glowColor} border border-white/40 overflow-hidden`}
       >

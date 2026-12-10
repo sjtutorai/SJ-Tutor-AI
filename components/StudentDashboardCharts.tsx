@@ -19,7 +19,6 @@ import {
   X,
   Zap,
   Trophy,
-  RotateCcw,
 } from 'lucide-react';
 import { AppMode, HistoryItem, UserProfile } from '../types';
 import {
@@ -129,20 +128,11 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
   const tierProgress = useMemo(() => getStreakTierProgress(currentStreak), [currentStreak]);
   const cycleProgress = useMemo(() => get24HourStreakProgress(streak), [streak]);
 
-  // Interactive Study Streak Board Level Preview State
-  const [previewTierId, setPreviewTierId] = useState<string | null>(null);
+  // Study Streak Board Level Modal State (streak icon & board always auto-sync to userTier)
   const [showBoardLevelsModal, setShowBoardLevelsModal] = useState(false);
   const [claimFeedback, setClaimFeedback] = useState<string | null>(null);
 
-  const displayedTier: StreakTier = useMemo(() => {
-    if (previewTierId) {
-      return STREAK_TIERS.find((t) => t.id === previewTierId) || userTier;
-    }
-    return userTier;
-  }, [previewTierId, userTier]);
-
-  const isPreviewingOtherLevel = displayedTier.id !== userTier.id;
-  const isDisplayedLevelUnlocked = currentStreak >= displayedTier.minDays;
+  const displayedTier: StreakTier = userTier;
 
   const dedupeGoals = (items: DailyGoalItem[]): DailyGoalItem[] => {
     const seen = new Set<string>();
@@ -490,35 +480,23 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
 
           {/* Top Header: Study Streak Board Level Crest + Streak Metrics + 24h Gauge */}
           <div className="relative z-10">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold uppercase tracking-wider bg-gradient-to-r ${displayedTier.gradient} text-white shadow-xs`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold uppercase tracking-wider bg-gradient-to-r ${displayedTier.gradient} text-white shadow-xs whitespace-nowrap`}
                 >
-                  <Crown className="w-3.5 h-3.5" />
+                  <Crown className="w-3.5 h-3.5 shrink-0" />
                   <span>Study Streak Board • {displayedTier.levelLabel}</span>
                 </span>
-                {isPreviewingOtherLevel ? (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTierId(null)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 dark:bg-white/15 text-white text-[10px] font-bold hover:opacity-90 transition-opacity cursor-pointer"
-                    title="Return to your active streak level"
-                  >
-                    <RotateCcw className="w-2.5 h-2.5" />
-                    <span>Preview Mode • Reset</span>
-                  </button>
-                ) : (
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    Active Board Level ({userTier.tierRank} of {STREAK_TIERS.length})
-                  </span>
-                )}
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  Active Level ({userTier.tierRank}/{STREAK_TIERS.length}) • Auto-Upgrades
+                </span>
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowBoardLevelsModal(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold shadow-2xs transition-all cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold shadow-2xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Layers className="w-3.5 h-3.5 text-amber-500" />
                 <span>All 9 Levels</span>
@@ -533,33 +511,27 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.25 }}
-                className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 backdrop-blur-md border border-slate-200/80 dark:border-slate-800/90 shadow-xs"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 backdrop-blur-md border border-slate-200/80 dark:border-slate-800/90 shadow-xs"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <AnimatedStreakLevelCrest
                     tier={displayedTier}
                     size="md"
-                    isUnlocked={isDisplayedLevelUnlocked}
-                    isCurrent={displayedTier.id === userTier.id}
+                    isUnlocked={true}
+                    isCurrent={true}
                   />
 
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2 flex-wrap">
                       <span className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 dark:text-white font-mono tabular-nums">
-                        {isPreviewingOtherLevel ? `${displayedTier.minDays}+` : animatedStreakCount}
+                        {animatedStreakCount}
                       </span>
                       <span className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
-                        {isPreviewingOtherLevel
-                          ? 'Days Required'
-                          : currentStreak === 1
-                          ? 'Day Streak'
-                          : 'Days Streak'}
+                        {currentStreak === 1 ? 'Day Streak' : 'Days Streak'}
                       </span>
-                      {!isPreviewingOtherLevel && (
-                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono tabular-nums">
-                          (Best: {highestStreak}d)
-                        </span>
-                      )}
+                      <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+                        (Best: {highestStreak}d)
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
@@ -568,73 +540,78 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                       </span>
                     </div>
 
-                    <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 truncate">
+                    <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 line-clamp-2 sm:truncate">
                       {displayedTier.perk} • {displayedTier.creditBonusLabel}
                     </p>
                   </div>
                 </div>
 
                 {/* 24h Streak Progress Mini Gauge */}
-                <div className="flex flex-col items-center shrink-0">
-                  <div className="relative w-13 h-13 flex items-center justify-center">
-                    <svg className="w-13 h-13 -rotate-90" viewBox="0 0 56 56">
-                      <circle
-                        cx="28"
-                        cy="28"
-                        r="23"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="4.5"
-                        className="text-slate-200/70 dark:text-slate-800"
-                      />
-                      <motion.circle
-                        cx="28"
-                        cy="28"
-                        r="23"
-                        fill="none"
-                        stroke={`url(#dashBoardGrad-${displayedTier.id})`}
-                        strokeWidth="4.5"
-                        strokeLinecap="round"
-                        strokeDasharray={144.5}
-                        initial={{ strokeDashoffset: 144.5 }}
-                        animate={{
-                          strokeDashoffset:
-                            144.5 - (144.5 * Math.max(5, cycleProgress.progressPercent)) / 100,
-                        }}
-                        transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-                      />
-                      <defs>
-                        <linearGradient
-                          id={`dashBoardGrad-${displayedTier.id}`}
-                          x1="0%"
-                          y1="0%"
-                          x2="100%"
-                          y2="100%"
-                        >
-                          <stop offset="0%" stopColor={displayedTier.boardAccentHex} />
-                          <stop offset="100%" stopColor={displayedTier.boardSecondaryHex} />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                    <span className="absolute text-[10px] font-extrabold font-mono tabular-nums text-slate-800 dark:text-slate-100">
-                      {cycleProgress.progressPercent}%
+                <div className="flex sm:flex-col items-center justify-between sm:justify-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-800 shrink-0">
+                  <span className="sm:hidden text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    24h Next Streak Cycle
+                  </span>
+                  <div className="flex items-center sm:flex-col gap-2 sm:gap-0.5">
+                    <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center shrink-0">
+                      <svg className="w-12 h-12 sm:w-14 sm:h-14 -rotate-90" viewBox="0 0 56 56">
+                        <circle
+                          cx="28"
+                          cy="28"
+                          r="23"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="4.5"
+                          className="text-slate-200/70 dark:text-slate-800"
+                        />
+                        <motion.circle
+                          cx="28"
+                          cy="28"
+                          r="23"
+                          fill="none"
+                          stroke={`url(#dashBoardGrad-${displayedTier.id})`}
+                          strokeWidth="4.5"
+                          strokeLinecap="round"
+                          strokeDasharray={144.5}
+                          initial={{ strokeDashoffset: 144.5 }}
+                          animate={{
+                            strokeDashoffset:
+                              144.5 - (144.5 * Math.max(5, cycleProgress.progressPercent)) / 100,
+                          }}
+                          transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+                        />
+                        <defs>
+                          <linearGradient
+                            id={`dashBoardGrad-${displayedTier.id}`}
+                            x1="0%"
+                            y1="0%"
+                            x2="100%"
+                            y2="100%"
+                          >
+                            <stop offset="0%" stopColor={displayedTier.boardAccentHex} />
+                            <stop offset="100%" stopColor={displayedTier.boardSecondaryHex} />
+                          </linearGradient>
+                        </defs>
+                      </svg>
+                      <span className="absolute text-[10px] font-extrabold font-mono tabular-nums text-slate-800 dark:text-slate-100">
+                        {cycleProgress.progressPercent}%
+                      </span>
+                    </div>
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      {cycleProgress.canClaim ? 'Ready!' : '24h Cycle'}
                     </span>
                   </div>
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-0.5">
-                    {cycleProgress.canClaim ? 'Ready!' : '24h Cycle'}
-                  </span>
                 </div>
               </motion.div>
             </AnimatePresence>
 
             {/* Level Progression Bar to Next Study Streak Board Level */}
             <div className="mt-3.5 px-1">
-              <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
-                <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold mb-1.5">
+                <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
+                  <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                   {tierProgress.nextTier ? (
-                    <span>
-                      Level Up Progress to{' '}
+                    <span className="truncate">
+                      Level Up to{' '}
                       <strong className="text-slate-900 dark:text-white">
                         {tierProgress.nextTier.levelLabel} ({tierProgress.nextTier.name})
                       </strong>
@@ -643,7 +620,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                     <span>Max Study Streak Board Level Reached!</span>
                   )}
                 </span>
-                <span className="font-mono font-extrabold text-slate-700 dark:text-slate-200 tabular-nums">
+                <span className="font-mono font-extrabold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap shrink-0">
                   {tierProgress.nextTier
                     ? `${tierProgress.percentage}% • ${tierProgress.daysToNext}d left`
                     : '100% MAX'}
@@ -654,13 +631,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   key={`prog-${displayedTier.id}-${tierProgress.percentage}`}
                   initial={{ width: 0 }}
                   animate={{
-                    width: `${
-                      isPreviewingOtherLevel
-                        ? isDisplayedLevelUnlocked
-                          ? 100
-                          : Math.min(95, Math.round((currentStreak / Math.max(1, displayedTier.minDays)) * 100))
-                        : Math.max(6, tierProgress.percentage)
-                    }%`,
+                    width: `${Math.max(6, tierProgress.percentage)}%`,
                   }}
                   transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
                   className={`h-full rounded-full bg-gradient-to-r ${displayedTier.gradient} relative overflow-hidden`}
@@ -1132,24 +1103,24 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   transition={{ duration: 28, repeat: Infinity, ease: 'linear' }}
                   className="absolute -right-20 -top-20 w-64 h-64 rounded-full border-2 border-dashed border-white/20 pointer-events-none"
                 />
-                <div className="relative z-10 flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-4">
+                <div className="relative z-10 flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <AnimatedStreakLevelCrest
                       tier={displayedTier}
-                      size="lg"
+                      size="md"
                       isUnlocked={true}
                       isCurrent={true}
                     />
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="px-2.5 py-0.5 rounded-md bg-black/25 text-white text-[11px] font-extrabold uppercase tracking-wider">
-                          9-Level Study Streak Board System
+                          9-Level Study Streak Board
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-md bg-white/20 text-white text-[11px] font-mono font-bold">
+                        <span className="px-2.5 py-0.5 rounded-md bg-white/20 text-white text-[11px] font-mono font-bold whitespace-nowrap">
                           Current Streak: {currentStreak} Days
                         </span>
                       </div>
-                      <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-1">
+                      <h2 className="text-lg sm:text-2xl font-black tracking-tight mt-1">
                         {displayedTier.emoji} {displayedTier.boardTitle}
                       </h2>
                       <p className="text-xs sm:text-sm text-white/90 font-medium mt-0.5">
@@ -1161,7 +1132,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowBoardLevelsModal(false)}
-                    className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
+                    className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer shrink-0"
                     aria-label="Close Study Streak Board Levels"
                   >
                     <X className="w-5 h-5" />
@@ -1182,7 +1153,6 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   {STREAK_TIERS.map((tier, idx) => {
                     const isUnlocked = currentStreak >= tier.minDays;
                     const isCurrent = userTier.id === tier.id;
-                    const isPreviewSelected = displayedTier.id === tier.id;
                     const daysLeft = Math.max(0, tier.minDays - currentStreak);
                     const matchingMilestone = STREAK_MILESTONES.find(
                       (m) => m.days === tier.minDays
@@ -1198,14 +1168,12 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                         initial={{ opacity: 0, y: 16 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.35, delay: idx * 0.04 }}
-                        whileHover={{ y: -4 }}
-                        onClick={() => setPreviewTierId(tier.id === userTier.id ? null : tier.id)}
-                        className={`relative p-4 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between overflow-hidden ${
-                          isPreviewSelected
+                        className={`relative p-4 rounded-2xl border-2 transition-all flex flex-col justify-between overflow-hidden ${
+                          isCurrent
                             ? `${tier.boardCardBorder} bg-gradient-to-br ${tier.boardBgGradient} shadow-lg`
                             : isUnlocked
-                            ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-amber-400'
-                            : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/50 opacity-85 hover:opacity-100'
+                            ? 'border-emerald-200/80 dark:border-emerald-800/50 bg-white dark:bg-slate-800/90'
+                            : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/50 opacity-80'
                         }`}
                       >
                         <div>
@@ -1285,24 +1253,15 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               {/* Modal Footer */}
               <div className="p-4 bg-slate-50 dark:bg-slate-900/90 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Click any level card above to preview its animated Study Streak Board on your dashboard.
+                  Your streak icon and Study Streak Board upgrade automatically when you level up your streak.
                 </p>
                 <div className="flex items-center gap-2">
-                  {isPreviewingOtherLevel && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTierId(null)}
-                      className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
-                    >
-                      Reset to My Active Level
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => setShowBoardLevelsModal(false)}
                     className={`px-4 py-2 rounded-xl bg-gradient-to-r ${displayedTier.gradient} text-white text-xs font-bold shadow-sm hover:opacity-95 transition-opacity cursor-pointer`}
                   >
-                    Apply Board View
+                    Close
                   </button>
                 </div>
               </div>
