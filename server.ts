@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import authRoutes from "./server/routes/auth";
 import geminiRoutes, { serverGeminiKeyManager } from "./server/routes/gemini";
+import gamificationRoutes from "./server/routes/gamification";
 import { pushNotificationService } from "./server/services/pushNotificationService";
 import { setupGeminiLiveWebSocket } from "./server/services/geminiLiveService";
 import { getFirebaseBackendStatus, verifyFirebaseUserWithBackend, checkFirebaseEmailWithBackend } from "./server/services/firebaseBackendService";
@@ -79,6 +80,7 @@ app.use((req, res, next) => {
 
 // Mount Server-side Gemini API Routes (aliased at /api/ai and /api/gemini)
 app.use(["/api/ai", "/api/gemini"], geminiRoutes);
+app.use("/api/gamification", gamificationRoutes);
 
 // SEO Crawler endpoints
 app.get("/robots.txt", (req, res) => {

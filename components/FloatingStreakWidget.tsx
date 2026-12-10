@@ -39,6 +39,7 @@ import {
   AnimatedStreakLevelCrest
 } from './StreakTierBadge';
 import { UserProfile } from '../types';
+import { useGamification } from './GamificationContext';
 
 interface FloatingStreakWidgetProps {
   userProfile?: UserProfile;
@@ -57,6 +58,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
     claimMilestone, 
     fetchLeaderboard 
   } = useStreak();
+  const { isQuizOrExamActive } = useGamification();
 
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'weekly' | 'tiers' | 'roadmap' | 'calendar' | 'leaderboard' | 'guide'>('weekly');
@@ -396,6 +398,10 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
     isDragging.current = false;
   };
 
+  if (isQuizOrExamActive) {
+    return null;
+  }
+
   return (
     <>
       {/* Floating Streak Widget Button - Surrounded Circle with Dynamic Tier Icon (Draggable Anywhere) */}
@@ -406,7 +412,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
             ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto', bottom: 'auto' }
             : {}
         }
-        className={`fixed ${!position ? 'bottom-6 right-6' : ''} z-40 select-none touch-none`}
+        className={`fixed ${!position ? 'bottom-4 right-4 sm:bottom-6 sm:right-6' : ''} z-40 select-none touch-none`}
       >
         <div className="relative group">
           {/* Floating Hover Card with 24-Hour Progress Bar */}

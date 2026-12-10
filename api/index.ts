@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import authRoutes from "../server/routes/auth";
 import geminiRoutes, { serverGeminiKeyManager } from "../server/routes/gemini";
+import gamificationRoutes from "../server/routes/gamification";
 import {
   getFirebaseBackendStatus,
   verifyFirebaseUserWithBackend,
@@ -52,6 +53,7 @@ app.post("/api/firebase/check-email", async (req, res) => {
 });
 
 app.use(["/api/ai", "/api/gemini"], geminiRoutes);
+app.use("/api/gamification", gamificationRoutes);
 app.use("/api/auth", authRoutes);
 
 app.post("/api/transcribe-audio", async (req, res) => {

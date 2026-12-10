@@ -36,6 +36,8 @@ import {
   AnimatedStreakLevelCrest,
 } from './StreakTierBadge';
 import { SettingsService } from '../services/settingsService';
+import { DashboardGamificationHub } from './DashboardGamificationHub';
+import { safeLocalStorageSet } from '../utils/storageGuard';
 
 interface DailyGoalItem {
   id: string;
@@ -49,7 +51,12 @@ interface StudentDashboardChartsProps {
   userProfile: UserProfile;
   userId?: string | null;
   onNavigateMode: (mode: AppMode) => void;
-  onQuickSubjectStudy: (subject: string, mode: AppMode) => void;
+  onQuickSubjectStudy: (
+    subject: string,
+    mode: AppMode,
+    chapter?: string,
+    difficulty?: 'Easy' | 'Medium' | 'Hard'
+  ) => void;
 }
 
 const DEFAULT_DAILY_GOALS = (dailyMins: number, preferredSubject: string): DailyGoalItem[] => [
@@ -182,11 +189,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
   const persistGoals = (updated: DailyGoalItem[]) => {
     const unique = dedupeGoals(updated);
     setDailyGoals(unique);
-    try {
-      localStorage.setItem(goalsStorageKey, JSON.stringify(unique));
-    } catch {
-      // ignore
-    }
+    safeLocalStorageSet(goalsStorageKey, JSON.stringify(unique));
   };
 
   const toggleGoal = (id: string) => {
@@ -442,6 +445,13 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
 
   return (
     <div className="space-y-6 mb-8">
+      {/* Integrated Level, Rank, XP, Coins, Missions & Class-Adaptive Learning Hub */}
+      <DashboardGamificationHub
+        userProfile={userProfile}
+        onNavigateMode={onNavigateMode}
+        onQuickSubjectStudy={onQuickSubjectStudy}
+      />
+
       {/* ROW 1: Animated Multi-Level Study Streak Board + Daily Study Goals */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Animated Multi-Level Study Streak Board Card */}

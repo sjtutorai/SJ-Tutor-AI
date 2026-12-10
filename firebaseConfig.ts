@@ -3,19 +3,23 @@ import { getAuth, GoogleAuthProvider, GithubAuthProvider, OAuthProvider } from "
 import {
   initializeFirestore,
   getFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
   memoryLocalCache,
   setLogLevel,
   enableNetwork,
+  doc,
+  getDocFromServer,
   Firestore,
 } from "firebase/firestore";
 import { getMessaging, isSupported } from "firebase/messaging";
 
 import firebaseConfig from "./firebase-applet-config.json";
+import { purgeBloatedLocalStorage } from "./utils/storageGuard";
+
+// Clean legacy Firestore localStorage coordination keys immediately on startup
+// to eliminate FIRESTORE INTERNAL ASSERTION FAILED (ID: b815) QuotaExceededError crashes.
+purgeBloatedLocalStorage();
 
 // Suppress noisy internal @firebase/firestore transport timeout console.error logs
-// while Firestore automatically manages offline cache and reconnection
 try {
   setLogLevel("silent");
 } catch {
@@ -31,31 +35,19 @@ function createFirestoreInstance(): Firestore {
   const databaseId = firebaseConfig.firestoreDatabaseId;
   if (isBrowser) {
     try {
+      // memoryLocalCache prevents multi-tab localStorage target coordination QuotaExceededError (ID: b815)
+      // while maintaining fast in-session caching and reliable long-polling across iframes and tabs.
       return initializeFirestore(
         app,
         {
-          localCache: persistentLocalCache({
-            tabManager: persistentMultipleTabManager(),
-          }),
+          localCache: memoryLocalCache(),
           experimentalForceLongPolling: true,
           ignoreUndefinedProperties: true,
         },
         databaseId
       );
     } catch {
-      try {
-        return initializeFirestore(
-          app,
-          {
-            localCache: memoryLocalCache(),
-            experimentalForceLongPolling: true,
-            ignoreUndefinedProperties: true,
-          },
-          databaseId
-        );
-      } catch {
-        return getFirestore(app, databaseId);
-      }
+      return getFirestore(app, databaseId);
     }
   }
   return getFirestore(app, databaseId);
@@ -71,6 +63,71 @@ googleProvider.addScope("profile");
 export const githubProvider = new GithubAuthProvider();
 export const appleProvider = new OAuthProvider("apple.com");
 export const yahooProvider = new OAuthProvider("yahoo.com");
+
+export enum OperationType {
+  CREATE = "create",
+  UPDATE = "update",
+  DELETE = "delete",
+  LIST = "list",
+  GET = "get",
+  WRITE = "write",
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error("Firestore Error: ", JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Startup connection check per Firebase integration guidelines
+async function testConnection() {
+  if (!isBrowser) return;
+  try {
+    await getDocFromServer(doc(db, "test", "connection"));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("the client is offline")) {
+      console.error("Please check your Firebase configuration.");
+    }
+  }
+}
+testConnection();
 
 // Automatically re-enable Firestore network when browser regains connectivity
 if (isBrowser) {

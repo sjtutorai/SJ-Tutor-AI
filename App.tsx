@@ -50,6 +50,8 @@ import { useNotifications } from "./components/NotificationContext";
 import NotificationDropdown from "./components/NotificationDropdown";
 import Tutorial from "./components/Tutorial";
 import { useStreak } from "./components/StreakContext";
+import { useGamification } from "./components/GamificationContext";
+import { safeLocalStorageSet } from "./utils/storageGuard";
 import { FloatingStreakWidget } from "./components/FloatingStreakWidget";
 import { DeepWorkFocusMode } from "./components/DeepWorkFocusMode";
 import { StreakRewardModal } from "./components/StreakRewardModal";
@@ -128,6 +130,8 @@ import {
   X,
   Trash2,
   Laptop,
+  Coins,
+  Zap,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -217,6 +221,12 @@ const App: React.FC = () => {
   }, [sendNotification]);
 
   const { streak: streakData, recordActivity, claimMilestone } = useStreak();
+  const {
+    profile: gamificationProfile,
+    levelInfo: gamificationLevelInfo,
+    syncStudentIdentity,
+    isQuizOrExamActive,
+  } = useGamification();
   const [pendingStreakRewardMilestone, setPendingStreakRewardMilestone] = useState<number | null>(null);
 
   // Video & Audio Calling States (1-on-1 & Group)
@@ -596,6 +606,29 @@ const App: React.FC = () => {
   const [userProfile, setUserProfile] =
     useState<UserProfile>(initialProfileState);
 
+  // Keep centralized Gamification Engine synchronized with the active student's class, board & identity
+  useEffect(() => {
+    if (!user?.uid) return;
+    syncStudentIdentity({
+      uid: user.uid,
+      displayName:
+        userProfile.displayName ||
+        userProfile.fullName ||
+        user.displayName ||
+        undefined,
+      grade: userProfile.grade || formData.gradeClass || "Class 10",
+      board: userProfile.board || formData.board || "CBSE",
+    });
+  }, [
+    user?.uid,
+    user?.displayName,
+    userProfile.displayName,
+    userProfile.fullName,
+    userProfile.grade,
+    userProfile.board,
+    syncStudentIdentity,
+  ]);
+
   // Original clean daily streak tracker with 24-hour claim rule
   const recordDailyActivity = async () => {
     try {
@@ -731,23 +764,19 @@ const App: React.FC = () => {
     } catch { return undefined; }
   });
 
-  // Save active outputs to localStorage
+  // Save active outputs to localStorage with quota protection
   useEffect(() => {
-    try {
-      localStorage.setItem('sjtutor_autosave_summary', summaryContent);
-      localStorage.setItem('sjtutor_autosave_homework', homeworkContent);
-      if (quizData) {
-        localStorage.setItem('sjtutor_autosave_quiz', JSON.stringify(quizData));
-      } else {
-        localStorage.removeItem('sjtutor_autosave_quiz');
-      }
-      if (existingQuizScore !== undefined) {
-        localStorage.setItem('sjtutor_autosave_quiz_score', existingQuizScore.toString());
-      } else {
-        localStorage.removeItem('sjtutor_autosave_quiz_score');
-      }
-    } catch (e) {
-      console.warn("Could not autosave active outputs", e);
+    safeLocalStorageSet('sjtutor_autosave_summary', summaryContent);
+    safeLocalStorageSet('sjtutor_autosave_homework', homeworkContent);
+    if (quizData) {
+      safeLocalStorageSet('sjtutor_autosave_quiz', JSON.stringify(quizData));
+    } else {
+      try { localStorage.removeItem('sjtutor_autosave_quiz'); } catch { /* ignore */ }
+    }
+    if (existingQuizScore !== undefined) {
+      safeLocalStorageSet('sjtutor_autosave_quiz_score', existingQuizScore.toString());
+    } else {
+      try { localStorage.removeItem('sjtutor_autosave_quiz_score'); } catch { /* ignore */ }
     }
   }, [summaryContent, homeworkContent, quizData, existingQuizScore]);
 
@@ -1989,8 +2018,8 @@ const App: React.FC = () => {
                 }
               });
               if (migratedCount > 0) {
-                // Save merged history back to local storage
-                localStorage.setItem(`history_${user.uid}`, JSON.stringify(initialHistory));
+                // Save merged history back to local storage safely
+                safeLocalStorageSet(`history_${user.uid}`, JSON.stringify(initialHistory));
                 // Remove guest history so we don't migrate multiple times
                 localStorage.removeItem(guestHistoryKey);
               }
@@ -2024,7 +2053,7 @@ const App: React.FC = () => {
           const syncedHistory = dedupeHistoryById(await syncHistoryWithFirestore(user.uid, cleanInitialHistory));
           if (active) {
             setHistory(syncedHistory);
-            localStorage.setItem(`history_${user.uid}`, JSON.stringify(syncedHistory));
+            safeLocalStorageSet(`history_${user.uid}`, JSON.stringify(syncedHistory));
             setHistoryLoadedUid(user.uid);
           }
         } catch (err) {
@@ -2050,7 +2079,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const currentUid = user ? user.uid : "guest";
     if (historyLoadedUid !== currentUid) return;
-    localStorage.setItem(`history_${currentUid}`, JSON.stringify(history));
+    safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(history));
   }, [history, user, historyLoadedUid]);
 
   const handleProfileSave = async (
@@ -2385,7 +2414,7 @@ const App: React.FC = () => {
           customUrl,
           createdAt: Date.now()
         };
-        localStorage.setItem(`sjtutor_shared_${shareId}`, JSON.stringify(payload));
+        safeLocalStorageSet(`sjtutor_shared_${shareId}`, JSON.stringify(payload));
         sessionStorage.setItem(`sjtutor_shared_${shareId}`, JSON.stringify(payload));
         fetch('/api/auth/share', {
           method: 'POST',
@@ -3123,7 +3152,7 @@ const App: React.FC = () => {
                     
                     setHistory(updatedHistory);
                     const currentUid = user ? user.uid : "guest";
-                    localStorage.setItem(`history_${currentUid}`, JSON.stringify(updatedHistory));
+                    safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(updatedHistory));
                     if (currentHistoryId && itemsToDelete.includes(currentHistoryId)) {
                       setCurrentHistoryId(null);
                     }
@@ -3280,7 +3309,7 @@ const App: React.FC = () => {
                         const updatedHistory = history.filter(h => h.id !== item.id);
                         setHistory(updatedHistory);
                         const currentUid = user ? user.uid : "guest";
-                        localStorage.setItem(`history_${currentUid}`, JSON.stringify(updatedHistory));
+                        safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(updatedHistory));
                         if (currentHistoryId === item.id) {
                           setCurrentHistoryId(null);
                         }
@@ -3368,10 +3397,12 @@ const App: React.FC = () => {
           userProfile={userProfile}
           userId={user?.uid || null}
           onNavigateMode={navigateToMode}
-          onQuickSubjectStudy={(subj, targetMode) => {
+          onQuickSubjectStudy={(subj, targetMode, chapter, difficulty) => {
             setFormData((prev) => ({
               ...prev,
               subject: subj,
+              ...(chapter ? { chapterName: chapter } : {}),
+              ...(difficulty ? { difficulty } : {}),
             }));
             navigateToMode(targetMode);
           }}
@@ -3540,7 +3571,7 @@ const App: React.FC = () => {
                         const updatedHistory = history.filter(h => h.id !== item.id);
                         setHistory(updatedHistory);
                         const currentUid = user ? user.uid : "guest";
-                        localStorage.setItem(`history_${currentUid}`, JSON.stringify(updatedHistory));
+                        safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(updatedHistory));
                         if (currentHistoryId === item.id) {
                           setCurrentHistoryId(null);
                         }
@@ -3643,6 +3674,8 @@ const App: React.FC = () => {
               title={formData.chapterName}
               content={summaryContent}
               type="Summary"
+              subject={formData.subject}
+              chapterName={formData.chapterName}
               isLoading={false}
               onBack={() => {
                 setSummaryContent("");
@@ -3718,6 +3751,8 @@ const App: React.FC = () => {
               title={formData.chapterName}
               content={homeworkContent}
               type="Homework Solution"
+              subject={formData.subject}
+              chapterName={formData.chapterName}
               isLoading={false}
               onBack={() => {
                 setHomeworkContent("");
@@ -3799,6 +3834,11 @@ const App: React.FC = () => {
           return (
             <QuizView
               questions={quizData}
+              subject={formData.subject}
+              chapterName={formData.chapterName}
+              gradeClass={formData.gradeClass || userProfile.grade}
+              board={formData.board || userProfile.board}
+              difficulty={formData.difficulty}
               onReset={() => {
                 setQuizData(null);
                 setExistingQuizScore(undefined);
@@ -3988,7 +4028,7 @@ const App: React.FC = () => {
                 const updatedHistory = history.filter(h => h.id !== sessionId);
                 setHistory(updatedHistory);
                 const currentUid = user ? user.uid : "guest";
-                localStorage.setItem(`history_${currentUid}`, JSON.stringify(updatedHistory));
+                safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(updatedHistory));
                 if (currentHistoryId === sessionId) {
                   setCurrentHistoryId(null);
                 }
@@ -4679,23 +4719,44 @@ const App: React.FC = () => {
       </aside>
 
       <main className="flex-1 min-w-0 flex flex-col h-screen overflow-hidden relative">
-        <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 h-14 flex items-center justify-between px-5 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
+        <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 h-14 flex items-center justify-between gap-2 px-3 sm:px-5 sticky top-0 z-30">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={() => setIsSidebarOpen(true)}
-              className={`${isSidebarOpen ? "lg:hidden" : "block"} p-1.5 -ml-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all`}
+              className={`${isSidebarOpen ? "lg:hidden" : "block"} p-1.5 -ml-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all shrink-0`}
               title="Open Sidebar"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h2 className="text-base font-bold text-slate-800 dark:text-white">
+            <h2 className="text-sm sm:text-base font-bold text-slate-800 dark:text-white truncate">
               {mode === AppMode.DASHBOARD
                 ? "SJ Tutor AI"
                 : navItems.find((n) => n.id === mode)?.label || "SJ Tutor AI"}
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {/* Compact Integrated XP / Level / Coins HUD Pill (single-line, responsive, never wraps) */}
+            {user && gamificationProfile && (
+              <button
+                type="button"
+                onClick={() => setMode(AppMode.PROFILE)}
+                title={`Level ${gamificationLevelInfo.level} ${gamificationProfile.rankTitle} • ${gamificationProfile.totalXP.toLocaleString()} XP • ${gamificationProfile.coins.toLocaleString()} Coins`}
+                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl bg-gradient-to-r from-indigo-50 via-violet-50 to-amber-50 dark:from-indigo-950/60 dark:via-violet-950/50 dark:to-amber-950/40 border border-indigo-200/80 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-600 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1 text-[11px] font-black text-indigo-700 dark:text-indigo-300 font-mono tabular-nums">
+                  <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />
+                  Lv.{gamificationLevelInfo.level}
+                </span>
+                <span className="hidden sm:inline text-[11px] font-bold text-slate-600 dark:text-slate-300 font-mono tabular-nums border-l border-indigo-200 dark:border-indigo-800 pl-1.5">
+                  {gamificationProfile.totalXP.toLocaleString()} XP
+                </span>
+                <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums border-l border-indigo-200 dark:border-indigo-800 pl-1.5">
+                  <Coins className="w-3 h-3 text-amber-500 shrink-0" />
+                  {gamificationProfile.coins.toLocaleString()}
+                </span>
+              </button>
+            )}
             <button
               onClick={handleThemeToggle}
               className="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors hidden sm:block"
@@ -4928,8 +4989,8 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* Floating Daily Streak Hub Widget (hidden during Deep Work Focus and Full-Screen AI Tutor) */}
-      {!isDeepWorkActive && mode !== AppMode.TUTOR && (
+      {/* Floating Daily Streak Hub Widget (hidden during Deep Work Focus, AI Tutor, and active Quizzes/Exams) */}
+      {!isDeepWorkActive && mode !== AppMode.TUTOR && !isQuizOrExamActive && (
         <FloatingStreakWidget
           userProfile={userProfile}
           userId={user ? user.uid : null}
@@ -4960,7 +5021,7 @@ const App: React.FC = () => {
               folder: noteData.folder || 'General Notes',
             };
             const updated = [item, ...local];
-            localStorage.setItem(`notes_${key}`, JSON.stringify(updated));
+            safeLocalStorageSet(`notes_${key}`, JSON.stringify(updated));
             if (user) {
               saveNotesToFirestore(user.uid, updated);
             }

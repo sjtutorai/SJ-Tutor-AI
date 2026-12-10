@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useNotifications, NotificationCategory } from './NotificationContext';
 import { collection, query, orderBy, onSnapshot, limit, doc, deleteDoc } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
+import { AdminGamificationPanel } from './AdminGamificationPanel';
 
 const CATEGORY_STYLES: Record<NotificationCategory, {
   icon: React.ReactNode;
@@ -915,6 +916,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({ onNavigateToGroup
               </div>
 
             </div>
+            <AdminGamificationPanel />
           </motion.div>
         ) : null}
       </AnimatePresence>

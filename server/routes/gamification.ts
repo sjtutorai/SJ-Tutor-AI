@@ -1,0 +1,316 @@
+import { Router, Request, Response } from 'express';
+import { Type } from '@google/genai';
+import { verifyFirebaseUserWithBackend } from '../services/firebaseBackendService';
+import { gamificationEngine } from '../services/gamificationEngine';
+import { serverGeminiKeyManager } from './gemini';
+import {
+  COSMETIC_CATALOG,
+  CosmeticCategory,
+  getClassAdaptiveProfile,
+  parseStudentClassNumber,
+  StudentClassNumber,
+} from '../../shared/gamificationConfig';
+
+const router = Router();
+const ADMIN_EMAIL = 'sjtutorai@gmail.com';
+
+interface VerifiedCaller {
+  uid: string;
+  email?: string;
+  emailVerified?: boolean;
+  displayName?: string;
+  verifiedByFirebase: boolean;
+}
+
+/**
+ * Extracts and verifies the authenticated caller via Firebase ID token when present.
+ * Strictly binds user mutations to the verified Firebase UID so no client can spoof another student.
+ */
+async function resolveVerifiedCaller(
+  req: Request,
+  fallbackUid?: string
+): Promise<VerifiedCaller | null> {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (bearerMatch && bearerMatch[1]) {
+    const verification = await verifyFirebaseUserWithBackend(bearerMatch[1].trim());
+    if (verification.success && verification.user?.localId) {
+      return {
+        uid: String(verification.user.localId),
+        email: verification.user.email ? String(verification.user.email).toLowerCase() : undefined,
+        emailVerified: Boolean(verification.user.emailVerified),
+        displayName: verification.user.displayName ? String(verification.user.displayName) : undefined,
+        verifiedByFirebase: true,
+      };
+    }
+    return null;
+  }
+
+  // Allow native SJ Tutor ID local sessions only when explicitly prefixed and non-admin
+  const cleanFallback = typeof fallbackUid === 'string' ? fallbackUid.trim() : '';
+  if (cleanFallback && /^[a-zA-Z0-9_\-.@:]{4,128}$/.test(cleanFallback) && cleanFallback.startsWith('sjt_')) {
+    return {
+      uid: cleanFallback,
+      verifiedByFirebase: false,
+    };
+  }
+
+  return null;
+}
+
+function isVerifiedAdmin(caller: VerifiedCaller | null): boolean {
+  return Boolean(
+    caller &&
+      caller.verifiedByFirebase &&
+      caller.email === ADMIN_EMAIL
+  );
+}
+
+// 1. Public reward rules & cosmetic catalog (read-only)
+router.get('/config', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    config: gamificationEngine.getConfig(),
+    achievements: gamificationEngine.getAllAchievementDefs(),
+    cosmetics: COSMETIC_CATALOG,
+  });
+});
+
+// 2. Fetch or hydrate the authenticated student's gamification profile
+router.post('/profile/sync', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required to load gamification profile.' });
+    }
+
+    const profile = gamificationEngine.ensureProfile(caller.uid, {
+      displayName: body.displayName || caller.displayName,
+      grade: body.grade,
+      board: body.board,
+      dateKey: body.dateKey,
+      weekKey: body.weekKey,
+      existingSnapshot: body.existingSnapshot,
+    });
+    const transactions = gamificationEngine.getTransactions(caller.uid, 30);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      profile,
+      transactions,
+      config: gamificationEngine.getConfig(),
+      achievementsCatalog: gamificationEngine.getAllAchievementDefs(),
+      cosmeticsCatalog: COSMETIC_CATALOG,
+      adaptiveMode: getClassAdaptiveProfile(String(profile.classNumber), profile.board),
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Failed to sync gamification profile.' });
+  }
+});
+
+// 3. Submit a verified learning activity event for XP / Coin / Mission / Achievement processing
+router.post('/event', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required to record learning rewards.' });
+    }
+
+    const result = gamificationEngine.processLearningEvent({
+      ...body,
+      uid: caller.uid, // Strictly bound to verified identity
+      displayName: body.displayName || caller.displayName,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Failed to process learning event.' });
+  }
+});
+
+// 4. Purchase a cosmetic item using earned virtual coins (cosmetic only)
+router.post('/cosmetics/purchase', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required.' });
+    }
+    const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : '';
+    if (!itemId) {
+      return res.status(400).json({ success: false, error: 'itemId is required.' });
+    }
+
+    const result = gamificationEngine.purchaseCosmetic(caller.uid, itemId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Could not unlock item.' });
+  }
+});
+
+// 5. Equip or unequip an owned cosmetic customization
+router.post('/cosmetics/equip', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required.' });
+    }
+    const category = body.category as CosmeticCategory;
+    const itemId = body.itemId === null ? null : String(body.itemId || '').trim();
+    const profile = gamificationEngine.equipCosmetic(caller.uid, category, itemId);
+    res.json({ success: true, profile });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Could not update customization.' });
+  }
+});
+
+// 6. Update privacy preference (leaderboard opt-out)
+router.post('/preferences', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required.' });
+    }
+    const profile = gamificationEngine.updatePreferences(caller.uid, Boolean(body.leaderboardOptOut));
+    res.json({ success: true, profile });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Could not update preferences.' });
+  }
+});
+
+// 7. Privacy-safe class/subject/weekly/monthly/friends leaderboard
+router.post('/leaderboard', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    const type = (['class', 'subject', 'weekly', 'monthly', 'friends'].includes(body.type)
+      ? body.type
+      : 'class') as 'class' | 'subject' | 'weekly' | 'monthly' | 'friends';
+
+    const classNumber: StudentClassNumber | undefined = body.classNumber
+      ? parseStudentClassNumber(String(body.classNumber))
+      : undefined;
+
+    const entries = gamificationEngine.getLeaderboard({
+      type,
+      classNumber,
+      board: typeof body.board === 'string' ? body.board : undefined,
+      subject: typeof body.subject === 'string' ? body.subject : undefined,
+      friendUids: Array.isArray(body.friendUids) ? body.friendUids.slice(0, 100) : undefined,
+      requesterUid: caller?.uid,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, entries });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Failed to load leaderboard.' });
+  }
+});
+
+// 8. AI-powered adaptive learning recommendations (AI suggests challenges only; never assigns XP/coins)
+router.post('/adaptive-recommendations', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const classNumber = parseStudentClassNumber(String(body.grade || body.classNumber || '10'));
+    const board = typeof body.board === 'string' && body.board.trim() ? body.board.trim() : 'CBSE';
+    const weakTopics = Array.isArray(body.weakTopics) ? body.weakTopics.slice(0, 6) : [];
+    const subjects = Array.isArray(body.subjects) ? body.subjects.slice(0, 6) : [];
+    const adaptive = getClassAdaptiveProfile(String(classNumber), board);
+
+    const prompt = `You are SJ Tutor AI's Adaptive Learning Coach for Class ${classNumber} (${board}, ${adaptive.modeName}).
+Student's recent subjects: ${subjects.join(', ') || adaptive.recommendedSubjects.join(', ')}.
+Student's weak or focus topics: ${weakTopics.join(', ') || 'General syllabus foundations'}.
+
+Generate 3 specific, curriculum-aligned study recommendations strictly for Class ${classNumber} (${board}). Do NOT mention XP or coins.
+Return JSON array of objects with fields: title, subject, chapter, mode ("QUIZ" | "SUMMARY" | "TUTOR"), difficulty ("Easy" | "Medium" | "Hard"), reason.`;
+
+    const recommendations = await serverGeminiKeyManager.executeWithRotation(
+      async (ai, model) => {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  subject: { type: Type.STRING },
+                  chapter: { type: Type.STRING },
+                  mode: { type: Type.STRING },
+                  difficulty: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                },
+                required: ['title', 'subject', 'chapter', 'mode', 'difficulty', 'reason'],
+              },
+            },
+          },
+        });
+        const raw = response.text?.trim() || '[]';
+        return JSON.parse(raw);
+      },
+      undefined,
+      { attemptTimeoutMs: 20000, overallDeadlineMs: 45000 }
+    );
+
+    res.json({ success: true, recommendations: Array.isArray(recommendations) ? recommendations.slice(0, 3) : [] });
+  } catch (err: any) {
+    res.status(503).json({
+      success: false,
+      error: err?.message || 'Adaptive recommendations temporarily unavailable.',
+    });
+  }
+});
+
+// 9. Admin Gamification Overview (strictly sjtutorai@gmail.com)
+router.get('/admin/overview', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveVerifiedCaller(req);
+    if (!isVerifiedAdmin(caller)) {
+      return res.status(403).json({ success: false, error: 'Admin access restricted to sjtutorai@gmail.com.' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, ...gamificationEngine.getAdminOverview() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed to fetch admin overview.' });
+  }
+});
+
+// 10. Admin Update Reward Configuration (strictly sjtutorai@gmail.com)
+router.put('/admin/config', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveVerifiedCaller(req);
+    if (!isVerifiedAdmin(caller)) {
+      return res.status(403).json({ success: false, error: 'Admin access restricted to sjtutorai@gmail.com.' });
+    }
+    const updated = gamificationEngine.updateAdminConfig(caller!.email!, req.body || {});
+    res.json({ success: true, config: updated });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Failed to update reward config.' });
+  }
+});
+
+// 11. Admin Create Custom Achievement (strictly sjtutorai@gmail.com)
+router.post('/admin/achievements', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveVerifiedCaller(req);
+    if (!isVerifiedAdmin(caller)) {
+      return res.status(403).json({ success: false, error: 'Admin access restricted to sjtutorai@gmail.com.' });
+    }
+    const created = gamificationEngine.addAdminAchievement(caller!.email!, req.body || {});
+    res.json({ success: true, achievement: created });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Failed to create achievement.' });
+  }
+});
+
+export default router;

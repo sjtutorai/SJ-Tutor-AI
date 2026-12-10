@@ -1,0 +1,508 @@
+import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  Award,
+  BookOpen,
+  CheckCircle2,
+  ChevronRight,
+  Coins,
+  Compass,
+  Flame,
+  GraduationCap,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Trophy,
+} from 'lucide-react';
+import { AppMode, UserProfile } from '../types';
+import { useGamification } from './GamificationContext';
+import {
+  AdaptiveRecommendationItem,
+  fetchAdaptiveRecommendations,
+} from '../services/gamificationService';
+import { COSMETIC_CATALOG } from '../shared/gamificationConfig';
+
+interface DashboardGamificationHubProps {
+  userProfile: UserProfile;
+  onNavigateMode: (mode: AppMode) => void;
+  onQuickSubjectStudy: (subject: string, mode: AppMode, chapter?: string, difficulty?: 'Easy' | 'Medium' | 'Hard') => void;
+}
+
+export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> = ({
+  userProfile,
+  onNavigateMode,
+  onQuickSubjectStudy,
+}) => {
+  const { profile, levelInfo, adaptiveProfile, isLoading } = useGamification();
+  const [missionTab, setMissionTab] = useState<'daily' | 'weekly'>('daily');
+  const [aiRecs, setAiRecs] = useState<AdaptiveRecommendationItem[]>([]);
+  const [loadingRecs, setLoadingRecs] = useState(false);
+  const [recsError, setRecsError] = useState<string | null>(null);
+
+  const missions = useMemo(() => {
+    const all = profile?.missions || [];
+    return all.filter((m) => m.period === missionTab);
+  }, [profile?.missions, missionTab]);
+
+  const completedMissionCount = missions.filter((m) => m.completed).length;
+
+  const equippedDashboardAccent = useMemo(() => {
+    const id = profile?.equippedCosmetics?.dashboard_appearance;
+    return COSMETIC_CATALOG.find((c) => c.id === id);
+  }, [profile?.equippedCosmetics?.dashboard_appearance]);
+
+  const weakTopics = useMemo(() => {
+    if (!profile?.subjectStats) return [];
+    const list: string[] = [];
+    Object.values(profile.subjectStats).forEach((s) => {
+      if (Array.isArray(s.weakTopics)) list.push(...s.weakTopics);
+    });
+    return Array.from(new Set(list)).slice(0, 5);
+  }, [profile?.subjectStats]);
+
+  const examMockStats = useMemo(() => {
+    const mocks = profile?.examMockHistory || [];
+    if (mocks.length === 0) return null;
+    const avg = Math.round(mocks.reduce((sum, m) => sum + m.percentage, 0) / mocks.length);
+    return {
+      count: mocks.length,
+      averagePercent: avg,
+      latest: mocks[0],
+    };
+  }, [profile?.examMockHistory]);
+
+  const handleLoadRecommendations = async () => {
+    setLoadingRecs(true);
+    setRecsError(null);
+    try {
+      const subjects = Object.keys(profile?.subjectStats || {});
+      const list = await fetchAdaptiveRecommendations({
+        grade: userProfile.grade || String(adaptiveProfile.classNumber),
+        classNumber: adaptiveProfile.classNumber,
+        board: userProfile.board || profile?.board || 'CBSE',
+        weakTopics,
+        subjects: subjects.length > 0 ? subjects : adaptiveProfile.recommendedSubjects,
+      });
+      setAiRecs(list);
+    } catch (err: any) {
+      setRecsError(err?.message || 'Unable to generate recommendations right now.');
+    } finally {
+      setLoadingRecs(false);
+    }
+  };
+
+  const handleMissionAction = (targetType: string) => {
+    switch (targetType) {
+      case 'tutor_session':
+        onNavigateMode(AppMode.TUTOR);
+        break;
+      case 'math_questions':
+        onQuickSubjectStudy('Mathematics', AppMode.QUIZ);
+        break;
+      case 'science_quiz':
+        onQuickSubjectStudy('Science', AppMode.QUIZ);
+        break;
+      case 'revision_session':
+        onNavigateMode(AppMode.NOTES);
+        break;
+      case 'study_goal':
+        onNavigateMode(AppMode.TIMETABLE);
+        break;
+      case 'chapter_complete':
+        onNavigateMode(AppMode.SUMMARY);
+        break;
+      default:
+        onNavigateMode(AppMode.QUIZ);
+    }
+  };
+
+  const accentBarGradient =
+    equippedDashboardAccent?.previewClass || 'from-indigo-600 via-blue-600 to-violet-600';
+
+  return (
+    <section aria-label="Student Learning Progression and Missions" className="space-y-5">
+      {/* Row A: Level, Rank, Coins & Class-Adaptive Mode Banner */}
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 shadow-[0_6px_28px_-8px_rgba(15,23,42,0.08)] overflow-hidden">
+        <div className={`h-1.5 w-full bg-gradient-to-r ${accentBarGradient}`} />
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            {/* Identity & Level Progress */}
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+              <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex flex-col items-center justify-center shadow-md shrink-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider opacity-85 leading-none">
+                  LVL
+                </span>
+                <span className="text-xl sm:text-2xl font-black font-mono tabular-nums leading-tight">
+                  {levelInfo.level}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
+                    {levelInfo.rank.name}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 whitespace-nowrap">
+                    <Compass className="w-3 h-3 shrink-0" />
+                    {adaptiveProfile.badgeLabel}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap">
+                    Class {adaptiveProfile.classNumber} • {profile?.board || userProfile.board || 'CBSE'}
+                  </span>
+                </div>
+
+                {/* XP Bar */}
+                <div className="mt-2.5 max-w-xl">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    <span className="font-mono tabular-nums font-bold text-indigo-600 dark:text-indigo-400">
+                      {(profile?.totalXP || 0).toLocaleString()} Total XP
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      {levelInfo.level < 100
+                        ? `${levelInfo.xpIntoCurrentLevel}/${levelInfo.xpRequiredForNextLevel} XP to Lv.${levelInfo.level + 1}`
+                        : 'Max Level 100 Reached'}
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.max(4, levelInfo.progressPercent)}%` }}
+                      transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+                      className={`h-full rounded-full bg-gradient-to-r ${accentBarGradient}`}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Compact Right Stats & Action */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60">
+                <Coins className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <div className="leading-tight">
+                  <div className="text-sm font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {(profile?.availableCoins || 0).toLocaleString()}
+                  </div>
+                  <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 uppercase">
+                    Coins
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+                <Trophy className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div className="leading-tight">
+                  <div className="text-sm font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {profile?.achievements?.length || 0}
+                  </div>
+                  <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase">
+                    Badges
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigateMode(AppMode.PROFILE)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>Badges &amp; Ranks</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Class 10 / 12 Strict Separation Notice between Academic Marks and Gamification */}
+          {adaptiveProfile.separateAcademicMarks && (
+            <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>
+                  <strong className="text-slate-900 dark:text-white">
+                    Board Exam Readiness Mode:
+                  </strong>{' '}
+                  Academic mock exam scores are tracked independently from XP and Coins.
+                </span>
+              </div>
+              {examMockStats ? (
+                <span className="font-mono tabular-nums font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1 rounded-lg border border-blue-200/70 dark:border-blue-800/60 whitespace-nowrap">
+                  Mock Avg: {examMockStats.averagePercent}% ({examMockStats.count}{' '}
+                  {examMockStats.count === 1 ? 'exam' : 'exams'})
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onQuickSubjectStudy(
+                      adaptiveProfile.recommendedSubjects[0] || 'Mathematics',
+                      AppMode.QUIZ
+                    )
+                  }
+                  className="text-blue-600 dark:text-blue-400 font-bold hover:underline whitespace-nowrap text-left sm:text-right cursor-pointer"
+                >
+                  Take a timed board mock test →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Row B: Daily & Weekly Missions + Class-Adaptive Interactive Challenges & AI Coach */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Daily & Weekly Missions */}
+        <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 shadow-[0_6px_28px_-8px_rgba(15,23,42,0.06)] p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  <Target className="w-3.5 h-3.5" />
+                  <span>Study Missions</span>
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                  {missionTab === 'daily' ? 'Today’s Learning Missions' : 'Weekly Study Challenges'}
+                </h3>
+              </div>
+
+              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                <button
+                  type="button"
+                  onClick={() => setMissionTab('daily')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    missionTab === 'daily'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Daily
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMissionTab('weekly')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    missionTab === 'weekly'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Weekly
+                </button>
+              </div>
+            </div>
+
+            {isLoading && missions.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Loading your Class {adaptiveProfile.classNumber} missions...
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {missions.map((mission) => {
+                  const pct = Math.min(
+                    100,
+                    Math.round((mission.currentCount / Math.max(1, mission.targetCount)) * 100)
+                  );
+                  return (
+                    <div
+                      key={mission.id}
+                      className={`p-3.5 rounded-xl border transition-colors ${
+                        mission.completed
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/60'
+                          : 'bg-slate-50/80 dark:bg-slate-800/40 border-slate-200/75 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            {mission.completed ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            ) : (
+                              <Flame className="w-4 h-4 text-indigo-500 shrink-0" />
+                            )}
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {mission.title}
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                            {mission.description}
+                          </p>
+                        </div>
+
+                        {!mission.completed ? (
+                          <button
+                            type="button"
+                            onClick={() => handleMissionAction(mission.targetType)}
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-[11px] font-bold text-indigo-600 dark:text-indigo-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Start
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                            Completed
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 flex items-center gap-3">
+                        <div className="flex-1 h-2 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              mission.completed
+                                ? 'bg-emerald-500'
+                                : 'bg-gradient-to-r from-indigo-600 to-blue-500'
+                            }`}
+                          />
+                        </div>
+                        <span className="text-[11px] font-mono tabular-nums font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                          {mission.currentCount}/{mission.targetCount}
+                        </span>
+                        <span className="text-[11px] font-mono tabular-nums font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+                          +{mission.xpReward} XP
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-mono tabular-nums font-semibold">
+              {completedMissionCount}/{missions.length} {missionTab} missions completed
+            </span>
+            <span>Auto-tracked from real study sessions</span>
+          </div>
+        </div>
+
+        {/* Class-Adaptive Interactive Challenges & AI Coach */}
+        <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 shadow-[0_6px_28px_-8px_rgba(15,23,42,0.06)] p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  <span>{adaptiveProfile.modeName}</span>
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                  Class {adaptiveProfile.classNumber} Interactive Study Paths
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLoadRecommendations}
+                disabled={loadingRecs}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingRecs ? 'animate-spin' : ''}`} />
+                <span>{loadingRecs ? 'Analyzing...' : 'AI Study Coach'}</span>
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400 mb-3.5 leading-relaxed">
+              {adaptiveProfile.tagline}
+            </p>
+
+            {/* Class-Adaptive Quick Challenges */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {adaptiveProfile.featuredChallenges.slice(0, 4).map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() =>
+                    onQuickSubjectStudy(
+                      ch.defaultSubject,
+                      ch.targetMode === 'SUMMARY'
+                        ? AppMode.SUMMARY
+                        : ch.targetMode === 'TUTOR'
+                        ? AppMode.TUTOR
+                        : AppMode.QUIZ,
+                      undefined,
+                      ch.difficulty
+                    )
+                  }
+                  className="text-left p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {ch.title}
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 shrink-0" />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                    {ch.description}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2 text-[10px] font-bold">
+                    <span className="text-indigo-600 dark:text-indigo-400">{ch.defaultSubject}</span>
+                    <span className="text-slate-300 dark:text-slate-600">•</span>
+                    <span className="text-slate-500 dark:text-slate-400">{ch.difficulty}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {/* Optional AI Adaptive Recommendations Output */}
+            {recsError && (
+              <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">{recsError}</p>
+            )}
+            {aiRecs.length > 0 && (
+              <div className="mt-3.5 pt-3.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Personalized Next Steps</span>
+                </div>
+                {aiRecs.map((rec, idx) => (
+                  <button
+                    key={`${rec.chapter}-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      onQuickSubjectStudy(
+                        rec.subject,
+                        rec.mode === 'SUMMARY'
+                          ? AppMode.SUMMARY
+                          : rec.mode === 'TUTOR'
+                          ? AppMode.TUTOR
+                          : AppMode.QUIZ,
+                        rec.chapter,
+                        rec.difficulty
+                      )
+                    }
+                    className="w-full text-left p-2.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/60 hover:border-indigo-400 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {rec.title} — {rec.subject}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {rec.chapter} • {rec.reason}
+                      </p>
+                    </div>
+                    <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+              Curriculum-locked to Class {adaptiveProfile.classNumber}
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateMode(AppMode.QUIZ)}
+              className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
+            >
+              Custom Quiz →
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

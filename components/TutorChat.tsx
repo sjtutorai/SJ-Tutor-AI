@@ -27,12 +27,17 @@ import {
   PanelLeftOpen,
   SquarePen,
   MessageSquare,
+  Sparkles,
+  Coins,
+  CheckCircle2,
+  Award,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { SettingsService } from '../services/settingsService';
 import { VoiceDictationSession } from '../services/audioService';
+import { useGamification } from './GamificationContext';
 
 let msgIdSeq = 0;
 function createUniqueMsgId(prefix: string): string {
@@ -570,6 +575,15 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
+  const {
+    profile: gamificationProfile,
+    levelInfo,
+    recordLearningEvent,
+  } = useGamification();
+  const [showKnowledgeCheck, setShowKnowledgeCheck] = useState(false);
+  const [takeawayText, setTakeawayText] = useState('');
+  const [claimedTutorSessions, setClaimedTutorSessions] = useState<Record<string, boolean>>({});
+  const [claimingTutorXp, setClaimingTutorXp] = useState(false);
 
   useEffect(() => {
     currentInputRef.current = input;
@@ -1346,16 +1360,28 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
             </span>
           </div>
 
-          {!isSidebarOpen && onBackToDashboard && (
-            <button
-              type="button"
-              onClick={onBackToDashboard}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Dashboard</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden xs:inline-flex sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/10 border border-slate-200/80 dark:border-white/10 text-[11px] font-mono tabular-nums font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+              <span className="text-indigo-600 dark:text-indigo-400">Lv.{levelInfo.level}</span>
+              <span className="text-slate-300 dark:text-slate-600">•</span>
+              <span>{(gamificationProfile?.totalXP || 0).toLocaleString()} XP</span>
+              <span className="hidden md:inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 ml-1">
+                <Coins className="w-3 h-3" />
+                {(gamificationProfile?.availableCoins || 0).toLocaleString()}
+              </span>
+            </div>
+
+            {!isSidebarOpen && onBackToDashboard && (
+              <button
+                type="button"
+                onClick={onBackToDashboard}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Dashboard</span>
+              </button>
+            )}
+          </div>
         </header>
 
         {/* Scrollable Conversation Area */}
@@ -1677,6 +1703,100 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
               </div>
             </div>
           )}
+
+          {/* Verified Learning Milestone Strip (Only unlocked after >=2 meaningful AI Tutor explanations) */}
+          {(() => {
+            const meaningfulModelTurns = visibleMessages.filter(
+              (m) => m.role === 'model' && (m.text?.trim().length || 0) >= 40
+            ).length;
+            const isClaimed = Boolean(claimedTutorSessions[currentSessionId]);
+            if (meaningfulModelTurns < 2 && !isClaimed) return null;
+
+            return (
+              <div className="mb-2.5 px-3.5 py-2.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/60 text-xs">
+                {isClaimed ? (
+                  <div className="flex items-center justify-between gap-2 text-emerald-700 dark:text-emerald-300 font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      Session concept mastery verified! XP &amp; Coins awarded.
+                    </span>
+                  </div>
+                ) : !showKnowledgeCheck ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-semibold text-indigo-900 dark:text-indigo-200">
+                      <Award className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span>Completed {meaningfulModelTurns} tutor explanations — ready to verify understanding?</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowKnowledgeCheck(true)}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] whitespace-nowrap cursor-pointer"
+                    >
+                      Verify Concept (+XP)
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (takeawayText.trim().length < 10 || claimingTutorXp) return;
+                      setClaimingTutorXp(true);
+                      try {
+                        const res = await recordLearningEvent({
+                          activityType: 'tutor_session',
+                          idempotencyKey: `tutor_session_${currentSessionId}`,
+                          subject,
+                          chapter: sessionTitle || subject,
+                          meaningfulTurns: meaningfulModelTurns,
+                          knowledgeCheckPassed: true,
+                        });
+                        if (res?.success) {
+                          setClaimedTutorSessions((prev) => ({ ...prev, [currentSessionId]: true }));
+                          setShowKnowledgeCheck(false);
+                          setTakeawayText('');
+                        }
+                      } finally {
+                        setClaimingTutorXp(false);
+                      }
+                    }}
+                    className="space-y-2"
+                  >
+                    <p className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                      <span>Quick Understanding Check: Write one key concept you learned in this session</span>
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={takeawayText}
+                        onChange={(e) => setTakeawayText(e.target.value)}
+                        placeholder="e.g., Quadratic roots depend on the discriminant b² - 4ac..."
+                        minLength={10}
+                        required
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-slate-900 dark:text-white text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="submit"
+                          disabled={takeawayText.trim().length < 10 || claimingTutorXp}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                        >
+                          {claimingTutorXp ? 'Verifying...' : 'Confirm & Claim XP'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowKnowledgeCheck(false)}
+                          className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Unified Composer Shell */}
           <div className="bg-slate-100 dark:bg-[#2f2f2f] border border-slate-200/80 dark:border-white/10 rounded-3xl px-3.5 py-2.5 shadow-xs focus-within:border-slate-300 dark:focus-within:border-white/25 transition-colors">

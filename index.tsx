@@ -5,6 +5,8 @@ import './index.css';
 import App from './App';
 import { NotificationProvider } from './components/NotificationContext';
 import { StreakProvider } from './components/StreakContext';
+import { GamificationProvider } from './components/GamificationContext';
+import { purgeBloatedLocalStorage } from './utils/storageGuard';
 
 interface ErrorBoundaryProps {
   children?: ReactNode;
@@ -46,7 +48,10 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
             {this.state.error?.message || "An unexpected error occurred."}
           </p>
           <button 
-            onClick={() => window.location.reload()} 
+            onClick={() => {
+              purgeBloatedLocalStorage();
+              window.location.reload();
+            }} 
             style={{ padding: '10px 20px', backgroundColor: '#E53E3E', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '1rem' }}
           >
             Reload Page
@@ -98,7 +103,9 @@ root.render(
     <ErrorBoundary>
       <NotificationProvider>
         <StreakProvider>
-          <App />
+          <GamificationProvider>
+            <App />
+          </GamificationProvider>
         </StreakProvider>
       </NotificationProvider>
     </ErrorBoundary>

@@ -3,12 +3,15 @@ import { QuizQuestion } from '../types';
 import { 
   CheckCircle, XCircle, ArrowRight, ArrowLeft, RefreshCw, Facebook, 
   Send, MessageCircle, Link, Share2, X, Trophy, Check, 
-  Copy, Download, Timer, Sparkles, Award, ShieldAlert, Star
+  Copy, Download, Timer, Sparkles, Award, ShieldAlert, Star,
+  Coins, Lightbulb, TrendingUp
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExportModal } from './ExportModal';
 import confetti from 'canvas-confetti';
 import { useNotifications } from './NotificationContext';
+import { useGamification } from './GamificationContext';
+import { ClientLearningEventResponse } from '../services/gamificationService';
 
 interface QuizViewProps {
   questions: QuizQuestion[];
@@ -19,6 +22,12 @@ interface QuizViewProps {
   onAddToMyList?: () => void;
   isAddedToList?: boolean;
   onSharePublicLink?: (type: string, title: string, content: any, customScore?: number) => Promise<void> | void;
+  subject?: string;
+  chapterName?: string;
+  gradeClass?: string;
+  board?: string;
+  difficulty?: string;
+  isTimedMock?: boolean;
 }
 
 const LOADING_STEPS = [
@@ -37,9 +46,19 @@ const QuizView: React.FC<QuizViewProps> = ({
   isViewingShared = false,
   onAddToMyList,
   isAddedToList = false,
-  onSharePublicLink
+  onSharePublicLink,
+  subject,
+  chapterName,
+  gradeClass,
+  isTimedMock = false
 }) => {
   const { triggerToast } = useNotifications();
+  const {
+    profile: gamificationProfile,
+    levelInfo,
+    recordLearningEvent,
+    setQuizOrExamActive,
+  } = useGamification();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
   const [userAnswers, setUserAnswers] = useState<(number | null)[]>(() => new Array(questions.length).fill(null));
@@ -49,6 +68,13 @@ const QuizView: React.FC<QuizViewProps> = ({
   const [localSaved, setLocalSaved] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isSharingPublic, setIsSharingPublic] = useState(false);
+  const [instantFeedback, setInstantFeedback] = useState(!isTimedMock);
+  const [revealedHints, setRevealedHints] = useState<Record<number, boolean>>({});
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [rewardResult, setRewardResult] = useState<ClientLearningEventResponse | null>(null);
+  const [quizSessionKey] = useState(
+    () => `quiz_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
 
   const handleSharePublicLinkClick = async () => {
     if (isSharingPublic) return;
@@ -135,6 +161,24 @@ const QuizView: React.FC<QuizViewProps> = ({
     }
   }, [existingScore]);
 
+  // Pause non-essential celebration popups while actively taking a quiz or mock exam
+  useEffect(() => {
+    const active = !quizCompleted && !quizLoading && existingScore === undefined;
+    setQuizOrExamActive(active);
+    return () => {
+      setQuizOrExamActive(false);
+    };
+  }, [quizCompleted, quizLoading, existingScore, setQuizOrExamActive]);
+
+  // Elapsed timer during active quiz
+  useEffect(() => {
+    if (quizCompleted || quizLoading || existingScore !== undefined) return;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [quizCompleted, quizLoading, existingScore]);
+
   // 2. RESULT COUNTING ANIMATION & CONFETTI
   useEffect(() => {
     if (showResultModal) {
@@ -215,6 +259,29 @@ const QuizView: React.FC<QuizViewProps> = ({
       setScore(finalScore);
       setQuizCompleted(true);
       setShowResultModal(true);
+      setQuizOrExamActive(false);
+
+      if (existingScore === undefined) {
+        const missedTopics = questions
+          .filter((q, idx) => userAnswers[idx] !== q.correctAnswerIndex)
+          .slice(0, 3)
+          .map((q) => q.question.slice(0, 60));
+
+        void recordLearningEvent({
+          activityType: 'quiz_complete',
+          idempotencyKey: quizSessionKey,
+          subject: subject || 'General Study',
+          chapter: chapterName || 'Interactive Quiz',
+          totalQuestions: questions.length,
+          correctAnswers: finalScore,
+          durationSeconds: Math.max(5, elapsedSeconds),
+          weakTopics: missedTopics,
+          isTimedMock: isTimedMock || (gradeClass?.includes('10') ?? false) || (gradeClass?.includes('12') ?? false),
+        }).then((res) => {
+          if (res) setRewardResult(res);
+        });
+      }
+
       if (onComplete) {
         onComplete(finalScore);
       }
@@ -476,17 +543,50 @@ const QuizView: React.FC<QuizViewProps> = ({
                   initial={{ opacity: 0, y: 15 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.5 }}
-                  className="bg-slate-50 dark:bg-slate-800/40 rounded-2xl p-5 mb-6 border border-slate-100 dark:border-slate-800"
+                  className="bg-slate-50 dark:bg-slate-800/40 rounded-2xl p-5 mb-5 border border-slate-100 dark:border-slate-800"
                 >
-                  <div className="text-5xl font-black text-primary-600 dark:text-primary-400 mb-0.5 tracking-tighter">
+                  <div className="text-5xl font-black text-primary-600 dark:text-primary-400 mb-0.5 tracking-tighter font-mono tabular-nums">
                     {countedScore}<span className="text-2xl text-slate-300 dark:text-slate-600 font-normal">/{questions.length}</span>
                   </div>
-                  <div className="flex justify-center gap-4 text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mt-1">
-                    <span>Score: {countedScore}</span>
+                  <div className="flex flex-wrap justify-center gap-3 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
+                    <span>Correct: {countedScore}</span>
                     <span>•</span>
                     <span>Accuracy: {percentage}%</span>
+                    {elapsedSeconds > 0 && (
+                      <>
+                        <span>•</span>
+                        <span>
+                          Time: {Math.floor(elapsedSeconds / 60)}:{String(elapsedSeconds % 60).padStart(2, '0')}
+                        </span>
+                      </>
+                    )}
                   </div>
+
+                  {rewardResult && (rewardResult.xpAwarded > 0 || rewardResult.coinsAwarded > 0) && (
+                    <div className="mt-3.5 pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center justify-center gap-3">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-extrabold font-mono tabular-nums">
+                        <TrendingUp className="w-3.5 h-3.5" />+{rewardResult.xpAwarded} XP
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-extrabold font-mono tabular-nums">
+                        <Coins className="w-3.5 h-3.5" />+{rewardResult.coinsAwarded} Coins
+                      </span>
+                      {rewardResult.unlockedAchievements?.length > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                          <Trophy className="w-3.5 h-3.5" />
+                          {rewardResult.unlockedAchievements[0].title}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowResultModal(false)}
+                  className="mb-4 w-full py-2.5 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs transition-colors cursor-pointer"
+                >
+                  Review All Answers &amp; Explanations
+                </button>
 
                 <motion.div 
                   initial={{ opacity: 0, y: 20 }}
@@ -731,80 +831,152 @@ const QuizView: React.FC<QuizViewProps> = ({
           />
         </div>
 
-        <div className="p-6 flex-1 overflow-y-auto max-h-[72vh] custom-scrollbar">
-          <div className="flex justify-between items-center mb-6">
-            <span className="text-xs font-bold text-primary-600 uppercase tracking-wider bg-primary-50 dark:bg-primary-950/40 px-2.5 py-1 rounded-lg border border-primary-100 dark:border-primary-900/40">
-              Question {currentIndex + 1} of {questions.length}
-            </span>
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-widest">
-              <span>{userAnswers.filter(a => a !== null).length} Answered</span>
-              <span>•</span>
-              <span>{userAnswers.filter((a, i) => a === null && i < currentIndex).length} Skipped</span>
+        <div className="p-4 sm:p-6 flex-1 overflow-y-auto max-h-[76vh] custom-scrollbar">
+          {/* Compact Gamification & Session Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/40 px-2.5 py-1 rounded-lg border border-primary-100 dark:border-primary-900/40 font-mono tabular-nums">
+                Q {currentIndex + 1}/{questions.length}
+              </span>
+              <span className="font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
+                Lv.{levelInfo.level} • {(gamificationProfile?.totalXP || 0).toLocaleString()} XP
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums text-slate-500 dark:text-slate-400 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                <Timer className="w-3.5 h-3.5" />
+                {Math.floor(elapsedSeconds / 60)}:{String(elapsedSeconds % 60).padStart(2, '0')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setRevealedHints((prev) => ({ ...prev, [currentIndex]: !prev[currentIndex] }))
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
+              >
+                <Lightbulb className="w-3.5 h-3.5" />
+                <span>{revealedHints[currentIndex] ? 'Hide Hint' : 'Hint'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstantFeedback((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+                  instantFeedback
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+                title="Show instant conceptual feedback right after picking an answer"
+              >
+                {instantFeedback ? 'Instant Check: On' : 'Exam Mode'}
+              </button>
             </div>
           </div>
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={currentIndex}
-              initial={{ opacity: 0, x: slideDirection * 36 }}
+              initial={{ opacity: 0, x: slideDirection * 24 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: slideDirection * -36 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              exit={{ opacity: 0, x: slideDirection * -24 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             >
-              <h3 className="text-xl font-semibold text-slate-800 dark:text-white mb-6 text-left leading-relaxed">
+              <h3 className="text-lg sm:text-xl font-semibold text-slate-800 dark:text-white mb-5 text-left leading-relaxed">
                 {currentQuestion?.question}
               </h3>
 
+              {revealedHints[currentIndex] && currentQuestion?.explanation && (
+                <div className="mb-4 p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                  <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Concept Hint:</strong>{' '}
+                    {currentQuestion.explanation.split(/[.!?]/)[0]?.slice(0, 140)}...
+                  </span>
+                </div>
+              )}
+
               <div className="space-y-3">
                 {currentQuestion?.options.map((option, idx) => {
-                  const isSelected = userAnswers[currentIndex] === idx;
-                  let optionClass = "border-slate-200 dark:border-slate-800 hover:border-primary-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300";
-                  
-                  if (isSelected) {
-                    optionClass = "border-primary-500 bg-primary-50 dark:bg-primary-950/20 ring-1 ring-primary-500 text-primary-700 dark:text-primary-300 font-semibold shadow-sm";
+                  const selectedIdx = userAnswers[currentIndex];
+                  const isSelected = selectedIdx === idx;
+                  const showInstant = instantFeedback && selectedIdx !== null;
+                  const isCorrectOption = idx === currentQuestion.correctAnswerIndex;
+
+                  let optionClass =
+                    "border-slate-200 dark:border-slate-800 hover:border-primary-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300";
+
+                  if (showInstant && isCorrectOption) {
+                    optionClass =
+                      "border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 font-semibold";
+                  } else if (showInstant && isSelected && !isCorrectOption) {
+                    optionClass =
+                      "border-rose-400 bg-rose-50/80 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200 font-semibold";
+                  } else if (isSelected) {
+                    optionClass =
+                      "border-primary-500 bg-primary-50 dark:bg-primary-950/20 ring-1 ring-primary-500 text-primary-700 dark:text-primary-300 font-semibold shadow-sm";
                   }
 
                   return (
                     <motion.button
                       key={`${currentIndex}-opt-${idx}`}
-                      initial={{ opacity: 0, y: 12 }}
+                      initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.26, delay: idx * 0.055, ease: [0.16, 1, 0.3, 1] }}
-                      whileHover={{ x: 4, scale: 1.008 }}
-                      whileTap={{ scale: 0.985 }}
+                      transition={{ duration: 0.22, delay: idx * 0.04, ease: [0.16, 1, 0.3, 1] }}
+                      whileTap={{ scale: 0.99 }}
                       onClick={() => handleOptionSelect(idx)}
-                      className={`w-full text-left p-4 rounded-xl border-2 transition-colors flex justify-between items-center cursor-pointer ${optionClass}`}
+                      className={`w-full text-left p-3.5 sm:p-4 rounded-xl border-2 transition-colors flex justify-between items-center gap-3 cursor-pointer ${optionClass}`}
                     >
-                      <div className="flex items-center gap-3">
-                        <span className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
-                          isSelected
-                            ? 'bg-primary-600 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                        }`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
+                            showInstant && isCorrectOption
+                              ? 'bg-emerald-600 text-white'
+                              : showInstant && isSelected && !isCorrectOption
+                              ? 'bg-rose-500 text-white'
+                              : isSelected
+                              ? 'bg-primary-600 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
                           {String.fromCharCode(65 + idx)}
                         </span>
                         <span className="font-medium text-sm sm:text-base">{option}</span>
                       </div>
-                      <AnimatePresence>
-                        {isSelected && (
-                          <motion.span
-                            initial={{ scale: 0, rotate: -30 }}
-                            animate={{ scale: 1, rotate: 0 }}
-                            exit={{ scale: 0 }}
-                            transition={{ type: 'spring', stiffness: 360, damping: 20 }}
-                          >
-                            <CheckCircle className="w-5 h-5 text-primary-500 shrink-0" />
-                          </motion.span>
-                        )}
-                      </AnimatePresence>
+                      {showInstant && isCorrectOption ? (
+                        <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
+                      ) : showInstant && isSelected && !isCorrectOption ? (
+                        <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
+                      ) : isSelected ? (
+                        <CheckCircle className="w-5 h-5 text-primary-500 shrink-0" />
+                      ) : null}
                     </motion.button>
                   );
                 })}
               </div>
+
+              {/* Instant Learning Feedback Banner (Never removes XP on wrong answer) */}
+              {instantFeedback && userAnswers[currentIndex] !== null && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className={`mt-4 p-3.5 rounded-xl border text-xs leading-relaxed ${
+                    userAnswers[currentIndex] === currentQuestion.correctAnswerIndex
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                  }`}
+                >
+                  <p className="font-bold mb-1">
+                    {userAnswers[currentIndex] === currentQuestion.correctAnswerIndex
+                      ? 'Correct! Strong conceptual grasp.'
+                      : 'Keep going — review this concept explanation:'}
+                  </p>
+                  <p>{currentQuestion.explanation}</p>
+                </motion.div>
+              )}
             </motion.div>
           </AnimatePresence>
 
-          <div className="mt-8 flex justify-between items-center gap-4 border-t border-slate-100 dark:border-slate-800 pt-6">
+          <div className="mt-6 flex justify-between items-center gap-4 border-t border-slate-100 dark:border-slate-800 pt-5">
             {/* Back Button */}
             {currentIndex > 0 ? (
               <motion.button

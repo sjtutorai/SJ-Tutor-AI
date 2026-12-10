@@ -22,7 +22,11 @@ import {
   Lock,
   Clock,
   BookMarked,
-  FolderOpen
+  FolderOpen,
+  Trophy,
+  Palette,
+  Users,
+  Coins
 } from 'lucide-react';
 import { HistoryItem } from '../types';
 import { validateAndParsePhone, CountryPhone } from '../utils/phoneUtils';
@@ -35,6 +39,9 @@ import {
 } from '../utils/profileUtils';
 import { ProfileSavedItemsSection } from './ProfileSavedItemsSection';
 import { StreakBadgePill } from './StreakTierBadge';
+import { useGamification } from './GamificationContext';
+import { ProfileGamificationTabs } from './ProfileGamificationTabs';
+import { COSMETIC_CATALOG } from '../shared/gamificationConfig';
 
 interface ProfileViewProps {
   profile: UserProfile;
@@ -179,8 +186,19 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   const [filteredSchools, setFilteredSchools] = useState<string[]>(COMMON_SCHOOL_TYPES);
   const [phoneInfo, setPhoneInfo] = useState<{ country?: CountryPhone, isValid: boolean, error?: string }>({ isValid: false });
   const [showCooldownModal, setShowCooldownModal] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'saved' | 'details' | 'streak'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'progress' | 'customize' | 'leaderboard' | 'saved' | 'details' | 'streak'>('all');
   const [savedItemsCount, setSavedItemsCount] = useState<number>(0);
+  const { profile: gamificationProfile, levelInfo } = useGamification();
+
+  const equippedTheme = COSMETIC_CATALOG.find(
+    (c) => c.id === gamificationProfile?.equippedCosmetics?.profile_theme
+  );
+  const equippedFrame = COSMETIC_CATALOG.find(
+    (c) => c.id === gamificationProfile?.equippedCosmetics?.profile_frame
+  );
+  const equippedAccessory = COSMETIC_CATALOG.find(
+    (c) => c.id === gamificationProfile?.equippedCosmetics?.avatar_accessory
+  );
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -407,9 +425,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
         
         {/* Left Column: Identity Card */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col items-center text-center lg:sticky lg:top-24">
-           <div className="relative group mb-4">
-              <div className="w-32 h-32 rounded-full border-4 border-primary-50 shadow-md bg-white flex items-center justify-center overflow-hidden relative">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-6 flex flex-col items-center text-center lg:sticky lg:top-24 overflow-hidden relative">
+           {equippedTheme && (
+             <div className={`absolute top-0 inset-x-0 h-2 bg-gradient-to-r ${equippedTheme.previewClass} pointer-events-none`} />
+           )}
+           <div className="relative group mb-4 mt-1">
+              <div className={`w-32 h-32 rounded-full shadow-md bg-white flex items-center justify-center overflow-hidden relative ${
+                equippedFrame ? `p-1 bg-gradient-to-tr ${equippedFrame.previewClass}` : 'border-4 border-primary-50'
+              }`}>
                 {formData.photoURL ? (
                   <img src={formData.photoURL} alt="Profile" className="w-full h-full object-cover rounded-full" />
                 ) : (
@@ -464,11 +487,21 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               />
             </div>
             
-            <h2 className="text-xl font-bold text-slate-800">{formData.displayName || 'Scholar'}</h2>
+            <h2 className="text-xl font-bold text-slate-800 dark:text-white">{formData.displayName || 'Scholar'}</h2>
+            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+              <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+                Lv.{levelInfo.level} • {levelInfo.rank.name}
+              </span>
+              {equippedAccessory && (
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-white bg-gradient-to-r ${equippedAccessory.previewClass}`}>
+                  {equippedAccessory.name}
+                </span>
+              )}
+            </div>
             {formData.registrationNumber && (
-              <div className="mt-1 px-3 py-1 bg-white rounded-full border border-slate-100">
+              <div className="mt-1.5 px-3 py-1 bg-white dark:bg-slate-800 rounded-full border border-slate-100 dark:border-slate-700">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mr-1.5">ID:</span>
-                <code className="text-xs font-bold text-slate-600 font-mono tracking-tighter">{formData.registrationNumber}</code>
+                <code className="text-xs font-bold text-slate-600 dark:text-slate-300 font-mono tracking-tighter">{formData.registrationNumber}</code>
               </div>
             )}
             <div className="flex items-center gap-1.5 text-slate-500 text-sm mt-2 mb-4">
@@ -496,6 +529,19 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                <div className="flex justify-between text-sm items-center mb-2">
                  <span className="text-slate-500">Daily Streak</span>
                  <StreakBadgePill streakCount={formData.streak ?? 0} size="sm" showLabel={true} />
+               </div>
+               <div className="flex justify-between text-sm items-center mb-2">
+                 <span className="text-slate-500">XP &amp; Coins</span>
+                 <div className="flex items-center gap-1.5 font-mono tabular-nums text-xs font-bold">
+                   <span className="text-indigo-600 dark:text-indigo-400">
+                     {(gamificationProfile?.totalXP || 0).toLocaleString()} XP
+                   </span>
+                   <span className="text-slate-300">•</span>
+                   <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
+                     <Coins className="w-3 h-3" />
+                     {(gamificationProfile?.availableCoins || 0).toLocaleString()}
+                   </span>
+                 </div>
                </div>
                <div className="flex justify-between text-sm mb-2">
                  <span className="text-slate-500">Profile Edits</span>
@@ -632,6 +678,39 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 Overview & All
               </button>
               <button
+                onClick={() => setActiveTab('progress')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'progress'
+                    ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                Progress &amp; Badges
+              </button>
+              <button
+                onClick={() => setActiveTab('customize')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'customize'
+                    ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Palette className="w-3.5 h-3.5" />
+                Customize
+              </button>
+              <button
+                onClick={() => setActiveTab('leaderboard')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'leaderboard'
+                    ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                Leaderboards
+              </button>
+              <button
                 onClick={() => setActiveTab('saved')}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
                   activeTab === 'saved'
@@ -661,9 +740,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <span>🔥 Streak & Habits</span>
+                <span>Streak &amp; Habits</span>
               </button>
             </div>
+          )}
+
+          {/* Integrated Gamification Tabs (Progress & Badges / Customize / Leaderboards) */}
+          {!isOnboarding && (activeTab === 'progress' || activeTab === 'customize' || activeTab === 'leaderboard') && (
+            <ProfileGamificationTabs activeSubTab={activeTab} />
           )}
 
           {/* Form Sections (visible when on All or Details tab) */}

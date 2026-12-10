@@ -23,8 +23,11 @@ import {
   saveNoteFoldersToFirestore, getNoteFoldersFromFirestore 
 } from '../utils/firebaseUtils';
 import { useNotifications } from './NotificationContext';
+import { useGamification } from './GamificationContext';
 import { requestMicrophoneStream, VoiceDictationSession } from '../services/audioService';
 import { motion, AnimatePresence } from 'motion/react';
+import { safeLocalStorageSet } from '../utils/storageGuard';
+import { getLocalDateKey } from '../shared/gamificationConfig';
 
 interface NotesViewProps {
   userId: string | null;
@@ -209,11 +212,15 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
     }
   }, [notes, foldersList]);
 
+  const { recordLearningEvent } = useGamification();
+  const [revisionChecklist, setRevisionChecklist] = useState<Record<string, boolean[]>>({});
+  const [claimedNoteRevisions, setClaimedNoteRevisions] = useState<Record<string, boolean>>({});
+
   // Save notes & reminders changes
   useEffect(() => {
     const key = userId || 'guest';
-    localStorage.setItem(`notes_${key}`, JSON.stringify(notes));
-    localStorage.setItem(`reminders_${key}`, JSON.stringify(reminders));
+    safeLocalStorageSet(`notes_${key}`, JSON.stringify(notes));
+    safeLocalStorageSet(`reminders_${key}`, JSON.stringify(reminders));
 
     if (userId && userId !== 'guest' && notes.length > 0) {
       saveNotesToFirestore(userId, notes);
@@ -223,11 +230,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   // Save folders list changes
   useEffect(() => {
     const key = userId || 'guest';
-    try {
-      localStorage.setItem(`notes_folders_${key}`, JSON.stringify(foldersList));
-    } catch (e) {
-      console.debug('Failed saving folders locally:', e);
-    }
+    safeLocalStorageSet(`notes_folders_${key}`, JSON.stringify(foldersList));
     if (userId && userId !== 'guest' && foldersList.length > 0) {
       saveNoteFoldersToFirestore(userId, foldersList);
     }
@@ -1246,6 +1249,82 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     </motion.button>
                   </div>
                 </div>
+
+                {/* Active Revision Checklist Strip (Requires >=2 revision checks to earn verified Revision XP) */}
+                {(() => {
+                  const noteKey = editingNote.id || 'draft';
+                  const checks = revisionChecklist[noteKey] || [false, false, false];
+                  const completedChecks = checks.filter(Boolean).length;
+                  const alreadyClaimed = Boolean(claimedNoteRevisions[noteKey]);
+                  const hasSubstance = (editingNote.content || '').trim().length >= 30;
+                  const labels = [
+                    'Reviewed key concepts',
+                    'Recalled definitions/formulas',
+                    'Verified exam points',
+                  ];
+
+                  return (
+                    <div className="px-4 sm:px-6 py-2.5 bg-indigo-50/50 dark:bg-indigo-950/20 border-b border-indigo-100 dark:border-indigo-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="font-bold text-indigo-700 dark:text-indigo-300 text-[11px] uppercase tracking-wider">
+                          Revision Checklist:
+                        </span>
+                        {labels.map((label, idx) => (
+                          <label
+                            key={label}
+                            className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(checks[idx])}
+                              onChange={() => {
+                                setRevisionChecklist((prev) => {
+                                  const curr = [...(prev[noteKey] || [false, false, false])];
+                                  curr[idx] = !curr[idx];
+                                  return { ...prev, [noteKey]: curr };
+                                });
+                              }}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span className={checks[idx] ? 'line-through text-slate-400' : ''}>
+                              {label}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!hasSubstance || completedChecks < 2 || alreadyClaimed}
+                        onClick={async () => {
+                          if (!hasSubstance || completedChecks < 2 || alreadyClaimed) return;
+                          setClaimedNoteRevisions((prev) => ({ ...prev, [noteKey]: true }));
+                          await recordLearningEvent({
+                            activityType: 'revision_session',
+                            idempotencyKey: `note_rev_${noteKey}_${getLocalDateKey()}`,
+                            subject: editingNote.subject || 'General Study',
+                            chapter: editingNote.chapter || editingNote.title || 'Study Note',
+                            recalledCards: completedChecks,
+                          });
+                        }}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          alreadyClaimed
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                            : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                        }`}
+                        title={
+                          !hasSubstance
+                            ? 'Write or generate at least 30 characters in your note first'
+                            : 'Check at least 2 revision steps to earn verified Revision XP'
+                        }
+                      >
+                        {alreadyClaimed
+                          ? 'Revision Verified ✓'
+                          : `Complete Revision (${completedChecks}/2) +XP`}
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {/* AI Actions Quick Bar */}
                 <div className="px-6 py-2 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700 flex items-center gap-2 overflow-x-auto text-xs">

@@ -56,6 +56,7 @@ import {
   getSmartTimetablesFromFirestore,
 } from '../utils/firebaseUtils';
 import { useNotifications } from './NotificationContext';
+import { useGamification } from './GamificationContext';
 import { jsPDF } from 'jspdf';
 import Logo from './Logo';
 
@@ -759,14 +760,18 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
     persistTimetables(nextList);
   };
 
-  // Toggle session completion with animation & toast
+  const { recordLearningEvent } = useGamification();
+
+  // Toggle session completion with animation, toast & verified Study Goal XP
   const handleToggleSessionComplete = (sessionId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    let completedTarget: SmartTimetableSession | null = null;
     updateActiveTimetableSessions((sessions) =>
       sessions.map((s) => {
         if (s.id !== sessionId) return s;
         const nextCompleted = !s.completed;
         if (nextCompleted) {
+          completedTarget = s;
           triggerToast(
             'Session Completed! 🎯',
             `Great job completing "${s.subject} — ${s.topic}" (${s.durationMinutes} mins)!`,
@@ -780,6 +785,17 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
         };
       })
     );
+    if (completedTarget && (completedTarget as SmartTimetableSession).sessionType !== 'Break' && activeTimetable) {
+      const target = completedTarget as SmartTimetableSession;
+      void recordLearningEvent({
+        activityType: 'study_goal',
+        idempotencyKey: `timetable_goal_${activeTimetable.id}_${target.id}`,
+        subject: target.subject,
+        chapter: target.topic,
+        goalId: target.id,
+        goalTitle: `${target.subject} — ${target.topic}`,
+      });
+    }
     if (selectedSession && selectedSession.id === sessionId) {
       setSelectedSession((prev) =>
         prev ? { ...prev, completed: !prev.completed, completedAt: !prev.completed ? Date.now() : undefined } : null

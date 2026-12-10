@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import { Type, ThinkingLevel } from "@google/genai";
 import { createDedicatedGeminiClient } from "../geminiClient";
+import { getClassAdaptiveProfile } from "../../shared/gamificationConfig";
 
 const DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
 
@@ -1088,6 +1089,7 @@ router.post("/quiz", async (req, res) => {
     }
 
     const count = rawCount;
+    const adaptiveProfile = getClassAdaptiveProfile(gradeClass, board);
     const authorLine =
       typeof data.author === "string" && data.author.trim()
         ? `\n      Author/Textbook Reference: ${data.author.trim()}`
@@ -1099,6 +1101,7 @@ router.post("/quiz", async (req, res) => {
 
       Requirements:
       - Difficulty level: ${difficulty} (appropriate for ${gradeClass} under ${board}).
+      - Class-Adaptive Focus (${adaptiveProfile.modeName}): ${adaptiveProfile.quizPromptDirectives}
       - Return a valid JSON array of EXACTLY ${count} question objects.
       - Each question MUST have 4 distinct, non-empty options in the "options" array.
       - "correctAnswerIndex" MUST be the zero-based integer index (0, 1, 2, or 3) of the single correct option.

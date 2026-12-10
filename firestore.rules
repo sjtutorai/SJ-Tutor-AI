@@ -156,5 +156,151 @@ service cloud.firestore {
       allow read: if true;
       allow write: if true;
     }
+
+    // Connection health check document (read-only)
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Gamification validation helpers
+    function isValidGamificationProfileWrite(userId) {
+      let data = request.resource.data;
+      return data.uid == userId &&
+             data.totalXP is int &&
+             data.totalXP >= 0 &&
+             data.availableCoins is int &&
+             data.availableCoins >= 0 &&
+             data.currentLevel is int &&
+             data.currentLevel >= 1 &&
+             data.currentLevel <= 100 &&
+             data.currentRank is string &&
+             data.currentRank.size() > 0 &&
+             data.currentRank.size() <= 40 &&
+             data.updatedAt is int;
+    }
+
+    function isMonotonicGamificationUpdate() {
+      let prev = resource.data;
+      let next = request.resource.data;
+      return next.totalXP >= prev.totalXP &&
+             (next.totalXP - prev.totalXP) <= 600 &&
+             next.currentLevel >= prev.currentLevel;
+    }
+
+    function isValidTransactionCreate(userId) {
+      let data = request.resource.data;
+      return data.uid == userId &&
+             data.id is string &&
+             data.activityType is string &&
+             data.xpDelta is int &&
+             data.xpDelta >= 0 &&
+             data.xpDelta <= 500 &&
+             data.coinsDelta is int &&
+             data.coinsDelta >= -1000 &&
+             data.coinsDelta <= 250 &&
+             data.createdAt is int &&
+             data.verified == true;
+    }
+
+    function isValidLeaderboardEntryWrite(userId) {
+      let data = request.resource.data;
+      return data.uid == userId &&
+             data.displayName is string &&
+             data.displayName.size() > 0 &&
+             data.displayName.size() <= 40 &&
+             !data.displayName.matches('.*@.*') &&
+             data.classNumber is int &&
+             data.classNumber >= 6 &&
+             data.classNumber <= 12 &&
+             data.totalXP is int &&
+             data.totalXP >= 0 &&
+             data.currentLevel is int &&
+             data.currentLevel >= 1 &&
+             data.currentLevel <= 100 &&
+             data.updatedAt is int;
+    }
+
+    // Centralized Gamification Profile & Subcollections
+    match /gamification/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin() || (isOwner(userId) && isValidId(userId) && isValidGamificationProfileWrite(userId));
+      allow update: if isAdmin() || (isOwner(userId) && isValidId(userId) && isValidGamificationProfileWrite(userId) && isMonotonicGamificationUpdate());
+      allow delete: if isAdmin();
+
+      // Immutable XP & Coin Transaction History
+      match /transactions/{transactionId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isAdmin() || (isOwner(userId) && isValidId(transactionId) && isValidTransactionCreate(userId));
+        allow update, delete: if isAdmin();
+      }
+
+      // Student Achievements
+      match /achievements/{achievementId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isAdmin() || (
+          isOwner(userId) &&
+          isValidId(achievementId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.achievementId is string &&
+          request.resource.data.unlockedAt is int
+        );
+        allow delete: if isAdmin();
+      }
+
+      // Daily & Weekly Missions
+      match /missions/{missionId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isAdmin() || (
+          isOwner(userId) &&
+          isValidId(missionId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.period in ['daily', 'weekly'] &&
+          request.resource.data.currentCount is int &&
+          request.resource.data.currentCount >= 0
+        );
+        allow delete: if isAdmin();
+      }
+
+      // Cosmetic Inventory
+      match /inventory/{itemId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isAdmin() || (
+          isOwner(userId) &&
+          isValidId(itemId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.itemId is string &&
+          request.resource.data.unlockedAt is int
+        );
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Privacy-Safe Leaderboards (authenticated read, owner-scoped write, opt-out delete)
+    match /leaderboards/{period}/entries/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() || (isOwner(userId) && isValidId(userId) && isValidLeaderboardEntryWrite(userId));
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Admin-Controlled Reward Configuration
+    match /rewards/{rewardId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidId(rewardId);
+    }
+
+    // Educational Challenge Definitions
+    match /games/{gameId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidId(gameId);
+    }
+
+    // Verified Learning Game Sessions
+    match /gameSessions/{sessionId} {
+      allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(sessionId) && request.resource.data.uid == request.auth.uid && request.resource.data.completedAt is int;
+      allow update: if isSignedIn() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
   }
 }
