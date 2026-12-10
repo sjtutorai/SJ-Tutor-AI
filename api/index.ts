@@ -24,6 +24,7 @@ app.get("/api/health", (_req, res) => {
     status: "ok",
     timestamp: new Date().toISOString(),
     aiConfigured: keyStatus.totalKeys > 0,
+    activeProvider: keyStatus.activeProvider,
   });
 });
 

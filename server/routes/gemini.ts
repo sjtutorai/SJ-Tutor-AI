@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import { Type, ThinkingLevel } from "@google/genai";
 import { createDedicatedGeminiClient } from "../geminiClient.js";
+import { createZaiCompatibleClient, getConfiguredZaiModels } from "../zaiClient.js";
 import { getClassAdaptiveProfile } from "../../shared/gamificationConfig.js";
 
 const DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
@@ -251,8 +252,11 @@ export function classifyGeminiHttpError(
     lower.includes("quota") ||
     lower.includes("rate limit") ||
     lower.includes("too many requests") ||
-    lower.includes("generaterequestsperday")
+    lower.includes("generaterequestsperday") ||
+    lower.includes("insufficient balance") ||
+    lower.includes("insufficient_quota")
   ) {
+    const isBalanceIssue = lower.includes("insufficient balance");
     const isFreeTierDaily =
       lower.includes("perday") ||
       lower.includes("per day") ||
@@ -260,8 +264,10 @@ export function classifyGeminiHttpError(
       lower.includes("free tier");
     return {
       status: 429,
-      message: isFreeTierDaily
-        ? "The free-tier Gemini API daily quota has been reached on the configured server keys. Please wait a moment and retry, or select a billing-enabled API key in Settings > Secrets for higher quota."
+      message: isBalanceIssue
+        ? "The configured AI API account has insufficient balance or no active resource package. Please check your Z.ai / AI account billing or switch to a key with available quota."
+        : isFreeTierDaily
+        ? "The free-tier AI API daily quota has been reached on the configured server keys. Please wait a moment and retry, or check your API key quota in Environment Variables."
         : "The AI service is temporarily rate-limited due to high usage. Please wait a few seconds and click Retry.",
     };
   }
@@ -285,12 +291,16 @@ export function classifyGeminiHttpError(
     lower.includes("permission_denied") ||
     lower.includes("api key not valid") ||
     lower.includes("api_key_invalid") ||
+    lower.includes("invalid api key") ||
+    lower.includes("unauthorized") ||
+    lower.includes("authentication") ||
     lower.includes("missing gemini_api_key") ||
-    lower.includes("no valid gemini api keys")
+    lower.includes("no valid gemini api keys") ||
+    lower.includes("no valid ai api keys")
   ) {
     return {
       status: 403,
-      message: "Server Gemini API key could not be authorized. Please check your API key in Settings > Secrets.",
+      message: "Server AI API key could not be authorized. Please verify ZAI_API_KEY (or GEMINI_API_KEY) in your Environment Variables.",
     };
   }
 
@@ -356,6 +366,7 @@ function extractRetryDelaySeconds(err: any): number | null {
 
 export interface ServerKeySlot {
   id: string;
+  provider: "zai" | "gemini";
   key: string;
   masked: string;
   status: "ACTIVE" | "HIGH_DEMAND" | "COOLING_DOWN" | "INVALID";
@@ -389,29 +400,47 @@ export class ServerGeminiKeyManager {
   }
 
   public refresh(): ServerKeySlot[] {
-    const rawDefinitions = [
-      { id: "GEMINI_API_KEY", key: process.env.GEMINI_API_KEY },
-      { id: "GEMINI_API_KEY_1", key: process.env.GEMINI_API_KEY_1 },
-      { id: "GEMINI_API_KEY_2", key: process.env.GEMINI_API_KEY_2 },
-      { id: "GEMINI_API_KEY_3", key: process.env.GEMINI_API_KEY_3 },
-      { id: "GOOGLE_API_KEY", key: process.env.GOOGLE_API_KEY },
-      { id: "GOOGLE_GENERATIVE_AI_API_KEY", key: process.env.GOOGLE_GENERATIVE_AI_API_KEY },
-      { id: "API_KEY", key: process.env.API_KEY },
-      { id: "VITE_GEMINI_API_KEY", key: process.env.VITE_GEMINI_API_KEY },
+    const preferredProvider = (process.env.AI_PROVIDER || "").trim().toLowerCase();
+
+    const zaiDefinitions: Array<{ id: string; provider: "zai"; key: string | undefined }> = [
+      { id: "ZAI_API_KEY", provider: "zai", key: process.env.ZAI_API_KEY },
+      { id: "ZAI_API_KEY_1", provider: "zai", key: process.env.ZAI_API_KEY_1 },
+      { id: "ZAI_API_KEY_2", provider: "zai", key: process.env.ZAI_API_KEY_2 },
+      { id: "ZHIPU_API_KEY", provider: "zai", key: process.env.ZHIPU_API_KEY },
     ];
+
+    const geminiDefinitions: Array<{ id: string; provider: "gemini"; key: string | undefined }> = [
+      { id: "GEMINI_API_KEY", provider: "gemini", key: process.env.GEMINI_API_KEY },
+      { id: "GEMINI_API_KEY_1", provider: "gemini", key: process.env.GEMINI_API_KEY_1 },
+      { id: "GEMINI_API_KEY_2", provider: "gemini", key: process.env.GEMINI_API_KEY_2 },
+      { id: "GEMINI_API_KEY_3", provider: "gemini", key: process.env.GEMINI_API_KEY_3 },
+      { id: "GOOGLE_API_KEY", provider: "gemini", key: process.env.GOOGLE_API_KEY },
+      { id: "GOOGLE_GENERATIVE_AI_API_KEY", provider: "gemini", key: process.env.GOOGLE_GENERATIVE_AI_API_KEY },
+      { id: "API_KEY", provider: "gemini", key: process.env.API_KEY },
+      { id: "VITE_GEMINI_API_KEY", provider: "gemini", key: process.env.VITE_GEMINI_API_KEY },
+    ];
+
+    // If AI_PROVIDER=gemini, prioritize Gemini; otherwise prioritize Z.ai whenever ZAI_API_KEY is configured
+    const rawDefinitions =
+      preferredProvider === "gemini"
+        ? [...geminiDefinitions, ...zaiDefinitions]
+        : preferredProvider === "zai"
+        ? [...zaiDefinitions]
+        : [...zaiDefinitions, ...geminiDefinitions];
 
     const seen = new Set<string>();
     const newSlots: ServerKeySlot[] = [];
 
     for (const def of rawDefinitions) {
       const trimmed = (def.key || "").trim();
-      if (trimmed.length > 5 && trimmed !== "undefined" && trimmed !== "null" && !seen.has(trimmed)) {
-        seen.add(trimmed);
-        const existing = this.slots.find((s) => s.key === trimmed);
+      if (trimmed.length > 5 && trimmed !== "undefined" && trimmed !== "null" && !seen.has(`${def.provider}:${trimmed}`)) {
+        seen.add(`${def.provider}:${trimmed}`);
+        const existing = this.slots.find((s) => s.key === trimmed && s.provider === def.provider);
         const masked =
           trimmed.length > 8 ? `${trimmed.substring(0, 4)}...${trimmed.substring(trimmed.length - 4)}` : "***";
         newSlots.push({
           id: def.id,
+          provider: def.provider,
           key: trimmed,
           masked,
           status: "ACTIVE",
@@ -519,11 +548,13 @@ export class ServerGeminiKeyManager {
 
     return {
       totalKeys: slots.length,
+      activeProvider: active?.provider || "none",
       activeKeyId: active?.id || "NONE",
       activeKeyMasked: active?.masked || "***",
       highDemandAutoSwitchEnabled: true,
       keys: slots.map((s) => ({
         id: s.id,
+        provider: s.provider,
         masked: s.masked,
         status: s.status,
         requests: s.requests,
@@ -542,26 +573,32 @@ export class ServerGeminiKeyManager {
     return Math.max(modelUntil, pairUntil) > now ? Math.max(modelUntil, pairUntil) : 0;
   }
 
-  private buildCandidatePlan(preferredModels: string[]): { slot: ServerKeySlot; model: string }[] {
+  private buildCandidatePlan(preferredGeminiModels: string[]): { slot: ServerKeySlot; model: string }[] {
     const slots = this.getSlots();
     const now = Date.now();
     const totalSlots = slots.length;
-    const startIdx = this.currentIndex % totalSlots;
-    this.currentIndex = (this.currentIndex + 1) % totalSlots;
+    if (totalSlots === 0) return [];
 
-    const orderedSlots: ServerKeySlot[] = [];
-    for (let i = 0; i < totalSlots; i++) {
-      orderedSlots.push(slots[(startIdx + i) % totalSlots]);
-    }
+    const zaiModels = getConfiguredZaiModels();
+    const isAudioTranscription = preferredGeminiModels.some((m) => m.includes("transcribe"));
+
+    // Preserve provider priority (Z.ai first when configured, except audio transcription prefers Gemini if present)
+    const orderedSlots = isAudioTranscription
+      ? [
+          ...slots.filter((s) => s.provider === "gemini"),
+          ...slots.filter((s) => s.provider === "zai"),
+        ]
+      : [...slots];
 
     const healthy: { slot: ServerKeySlot; model: string }[] = [];
     const cooling: { slot: ServerKeySlot; model: string; until: number }[] = [];
 
-    for (const model of preferredModels) {
-      for (const slot of orderedSlots) {
-        if (slot.status === "INVALID" && slot.cooldownUntil > now) {
-          continue;
-        }
+    for (const slot of orderedSlots) {
+      if (slot.status === "INVALID" && slot.cooldownUntil > now) {
+        continue;
+      }
+      const modelsForSlot = slot.provider === "zai" ? zaiModels : preferredGeminiModels;
+      for (const model of modelsForSlot) {
         const until = this.isPairCoolingDown(slot.id, model, now);
         if (until === 0) {
           healthy.push({ slot, model });
@@ -578,6 +615,13 @@ export class ServerGeminiKeyManager {
     // If every (slot, model) pair is cooling down, try up to 2 pairs with soonest expiry as a last-chance attempt
     cooling.sort((a, b) => a.until - b.until);
     return cooling.slice(0, Math.min(2, cooling.length)).map(({ slot, model }) => ({ slot, model }));
+  }
+
+  private createClientForSlot(slot: ServerKeySlot, timeoutMs: number): any {
+    if (slot.provider === "zai") {
+      return createZaiCompatibleClient(slot.key, timeoutMs);
+    }
+    return createDedicatedGeminiClient(slot.key, timeoutMs);
   }
 
   private recordAttemptFailure(
@@ -662,7 +706,7 @@ export class ServerGeminiKeyManager {
   ): Promise<T> {
     const slots = this.getSlots();
     if (slots.length === 0) {
-      throw new Error("No valid Gemini API keys configured on server.");
+      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
     }
 
     const preferredModels = modelsOverride && modelsOverride.length > 0 ? modelsOverride : DEFAULT_GEMINI_MODELS;
@@ -671,7 +715,7 @@ export class ServerGeminiKeyManager {
     const candidates = this.buildCandidatePlan(preferredModels);
 
     if (candidates.length === 0) {
-      throw new Error("No valid Gemini API keys configured on server.");
+      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
     }
 
     let lastErr: any = null;
@@ -693,11 +737,11 @@ export class ServerGeminiKeyManager {
       const thisAttemptMs = Math.min(attemptTimeoutMs, Math.max(8000, remainingMs));
 
       try {
-        const ai = createDedicatedGeminiClient(slot.key, thisAttemptMs + 5000);
+        const ai = this.createClientForSlot(slot, thisAttemptMs + 5000);
         const result = await withAttemptTimeout(
           operation(ai, model, slot),
           thisAttemptMs,
-          `Gemini ${model}`
+          `${slot.provider === "zai" ? "Z.ai" : "Gemini"} ${model}`
         );
         slot.status = "ACTIVE";
         slot.cooldownUntil = 0;
@@ -707,7 +751,7 @@ export class ServerGeminiKeyManager {
         lastErr = err;
         const elapsed = Date.now() - startedAt;
         console.warn(
-          `[Server Gemini] Error (${elapsed}ms) on ${slot.id} (${slot.masked}) model ${model}: ${err?.message || err}`
+          `[Server AI:${slot.provider}] Error (${elapsed}ms) on ${slot.id} (${slot.masked}) model ${model}: ${err?.message || err}`
         );
 
         const { skipModelNow, abortAll } = this.recordAttemptFailure(slot, model, err, highDemandHitsPerModel);
@@ -716,7 +760,7 @@ export class ServerGeminiKeyManager {
       }
     }
 
-    throw lastErr || new Error("All Gemini keys and fallback models failed on server.");
+    throw lastErr || new Error("All configured AI keys and fallback models failed on server.");
   }
 
   /**
@@ -734,7 +778,7 @@ export class ServerGeminiKeyManager {
   ): Promise<{ firstText: string; iterator: AsyncIterator<any>; model: string }> {
     const slots = this.getSlots();
     if (slots.length === 0) {
-      throw new Error("No valid Gemini API keys configured on server.");
+      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
     }
 
     const preferredModels =
@@ -746,7 +790,7 @@ export class ServerGeminiKeyManager {
     const candidates = this.buildCandidatePlan(preferredModels);
 
     if (candidates.length === 0) {
-      throw new Error("No valid Gemini API keys configured on server.");
+      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
     }
 
     let lastErr: any = null;
@@ -772,7 +816,7 @@ export class ServerGeminiKeyManager {
       const thisAttemptMs = Math.min(firstChunkTimeoutMs, Math.max(10000, remainingMs));
 
       try {
-        const ai = createDedicatedGeminiClient(slot.key, thisAttemptMs + 25000);
+        const ai = this.createClientForSlot(slot, thisAttemptMs + 25000);
         const opened = await withAttemptTimeout(
           (async () => {
             const stream = await streamBuilder(ai, model, slot);
@@ -787,7 +831,7 @@ export class ServerGeminiKeyManager {
             throw new Error("AI returned an empty response stream.");
           })(),
           thisAttemptMs,
-          `Gemini stream ${model}`
+          `${slot.provider === "zai" ? "Z.ai" : "Gemini"} stream ${model}`
         );
 
         slot.status = "ACTIVE";
@@ -798,7 +842,7 @@ export class ServerGeminiKeyManager {
         lastErr = err;
         const elapsed = Date.now() - startedAt;
         console.warn(
-          `[Server Gemini Stream] Error (${elapsed}ms) on ${slot.id} (${slot.masked}) model ${model}: ${err?.message || err}`
+          `[Server AI Stream:${slot.provider}] Error (${elapsed}ms) on ${slot.id} (${slot.masked}) model ${model}: ${err?.message || err}`
         );
 
         const { skipModelNow, abortAll } = this.recordAttemptFailure(slot, model, err, highDemandHitsPerModel);
