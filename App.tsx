@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from "react";
-import { motion } from "motion/react";
 import {
   AppMode,
   StudyRequestData,
@@ -4741,19 +4740,19 @@ const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setMode(AppMode.PROFILE)}
-                title={`Level ${gamificationLevelInfo.level} ${gamificationProfile.rankTitle} • ${gamificationProfile.totalXP.toLocaleString()} XP • ${gamificationProfile.coins.toLocaleString()} Coins`}
+                title={`Level ${gamificationLevelInfo?.level ?? 1} ${gamificationProfile.currentRank || 'Beginner'} • ${(gamificationProfile.totalXP ?? 0).toLocaleString()} XP • ${(gamificationProfile.availableCoins ?? 0).toLocaleString()} Coins`}
                 className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl bg-gradient-to-r from-indigo-50 via-violet-50 to-amber-50 dark:from-indigo-950/60 dark:via-violet-950/50 dark:to-amber-950/40 border border-indigo-200/80 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-600 transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1 text-[11px] font-black text-indigo-700 dark:text-indigo-300 font-mono tabular-nums">
                   <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />
-                  Lv.{gamificationLevelInfo.level}
+                  Lv.{gamificationLevelInfo?.level ?? 1}
                 </span>
                 <span className="hidden sm:inline text-[11px] font-bold text-slate-600 dark:text-slate-300 font-mono tabular-nums border-l border-indigo-200 dark:border-indigo-800 pl-1.5">
-                  {gamificationProfile.totalXP.toLocaleString()} XP
+                  {(gamificationProfile.totalXP ?? 0).toLocaleString()} XP
                 </span>
                 <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums border-l border-indigo-200 dark:border-indigo-800 pl-1.5">
                   <Coins className="w-3 h-3 text-amber-500 shrink-0" />
-                  {gamificationProfile.coins.toLocaleString()}
+                  {(gamificationProfile.availableCoins ?? 0).toLocaleString()}
                 </span>
               </button>
             )}

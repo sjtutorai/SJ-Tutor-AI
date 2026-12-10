@@ -542,6 +542,16 @@ export interface AchievementDefinition {
   iconKey: string;
   xpBonus: number;
   coinBonus: number;
+  metricKey?:
+    | 'totalQuizzesCompleted'
+    | 'totalChaptersCompleted'
+    | 'totalTutorSessions'
+    | 'totalRevisionsCompleted'
+    | 'totalMathQuestionsSolved'
+    | 'totalScienceQuizzesCompleted'
+    | 'currentStreak'
+    | 'currentLevel';
+  threshold?: number;
 }
 
 export const INITIAL_ACHIEVEMENTS: AchievementDefinition[] = [
@@ -653,6 +663,7 @@ export interface CosmeticItem {
   previewClass: string;
   accentHex: string;
   minLevel?: number;
+  rarity?: BadgeRarity;
 }
 
 export const COSMETIC_CATALOG: CosmeticItem[] = [

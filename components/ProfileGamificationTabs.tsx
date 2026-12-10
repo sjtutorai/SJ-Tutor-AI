@@ -149,10 +149,10 @@ export const ProfileGamificationTabs: React.FC<ProfileGamificationTabsProps> = (
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Crown className="w-5 h-5 text-amber-500" />
-                <span>Level {levelInfo.level} • {levelInfo.rank.name}</span>
+                <span>Level {levelInfo.level} • {levelInfo.rankTier?.name || levelInfo.rank}</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {levelInfo.rank.description} — Progress never decreases.
+                {levelInfo.rankTier?.description || 'Building consistent academic progress'} — Progress never decreases.
               </p>
             </div>
             <div className="flex items-center gap-3 font-mono tabular-nums text-xs font-bold">
@@ -175,7 +175,7 @@ export const ProfileGamificationTabs: React.FC<ProfileGamificationTabsProps> = (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {RANK_TIERS.map((tier) => {
               const reached = levelInfo.level >= tier.minLevel;
-              const isCurrent = levelInfo.rank.name === tier.name;
+              const isCurrent = levelInfo.rank === tier.name;
               return (
                 <div
                   key={tier.name}
@@ -457,10 +457,12 @@ export const ProfileGamificationTabs: React.FC<ProfileGamificationTabsProps> = (
                       </h4>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                          RARITY_STYLES[item.rarity] || RARITY_STYLES.Common
+                          RARITY_STYLES[
+                            item.rarity || (item.costCoins >= 60 ? 'Epic' : item.costCoins >= 40 ? 'Rare' : 'Common')
+                          ] || RARITY_STYLES.Common
                         }`}
                       >
-                        {item.rarity}
+                        {item.rarity || (item.costCoins >= 60 ? 'Epic' : item.costCoins >= 40 ? 'Rare' : 'Common')}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">

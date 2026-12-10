@@ -108,7 +108,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
         onNavigateMode(AppMode.NOTES);
         break;
       case 'study_goal':
-        onNavigateMode(AppMode.TIMETABLE);
+        onNavigateMode(AppMode.NOTES);
         break;
       case 'chapter_complete':
         onNavigateMode(AppMode.SUMMARY);
@@ -142,11 +142,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
-                    {levelInfo.rank.name}
+                    {levelInfo.rankTier?.name || levelInfo.rank}
                   </span>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 whitespace-nowrap">
                     <Compass className="w-3 h-3 shrink-0" />
-                    {adaptiveProfile.badgeLabel}
+                    {adaptiveProfile.modeName}
                   </span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap">
                     Class {adaptiveProfile.classNumber} • {profile?.board || userProfile.board || 'CBSE'}
@@ -161,7 +161,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                     </span>
                     <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       {levelInfo.level < 100
-                        ? `${levelInfo.xpIntoCurrentLevel}/${levelInfo.xpRequiredForNextLevel} XP to Lv.${levelInfo.level + 1}`
+                        ? `${levelInfo.xpIntoLevel}/${Math.max(1, levelInfo.nextLevelXp - levelInfo.currentLevelFloorXp)} XP to Lv.${levelInfo.level + 1}`
                         : 'Max Level 100 Reached'}
                     </span>
                   </div>
@@ -216,7 +216,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
           </div>
 
           {/* Class 10 / 12 Strict Separation Notice between Academic Marks and Gamification */}
-          {adaptiveProfile.separateAcademicMarks && (
+          {adaptiveProfile.examMarksSeparated && (
             <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                 <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -409,19 +409,21 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
 
             {/* Class-Adaptive Quick Challenges */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {adaptiveProfile.featuredChallenges.slice(0, 4).map((ch) => (
+              {(adaptiveProfile.adaptiveChallenges || []).slice(0, 4).map((ch) => (
                 <button
                   key={ch.id}
                   type="button"
                   onClick={() =>
                     onQuickSubjectStudy(
-                      ch.defaultSubject,
-                      ch.targetMode === 'SUMMARY'
+                      ch.subject,
+                      ch.mode === 'SUMMARY'
                         ? AppMode.SUMMARY
-                        : ch.targetMode === 'TUTOR'
+                        : ch.mode === 'TUTOR'
                         ? AppMode.TUTOR
+                        : ch.mode === 'HOMEWORK'
+                        ? AppMode.HOMEWORK
                         : AppMode.QUIZ,
-                      undefined,
+                      ch.chapter,
                       ch.difficulty
                     )
                   }
@@ -437,7 +439,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                     {ch.description}
                   </p>
                   <div className="mt-2 flex items-center gap-2 text-[10px] font-bold">
-                    <span className="text-indigo-600 dark:text-indigo-400">{ch.defaultSubject}</span>
+                    <span className="text-indigo-600 dark:text-indigo-400">{ch.subject}</span>
                     <span className="text-slate-300 dark:text-slate-600">•</span>
                     <span className="text-slate-500 dark:text-slate-400">{ch.difficulty}</span>
                   </div>
