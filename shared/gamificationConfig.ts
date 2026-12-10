@@ -1142,6 +1142,7 @@ export interface GamificationProfileState {
   totalPracticeQuestionsSolved: number;
   totalStudyGoalsCompleted: number;
   leaderboardOptOut: boolean;
+  isDemoAccount?: boolean;
   equippedCosmetics: Partial<Record<CosmeticCategory, string>>;
   ownedCosmetics: string[];
   achievements: UnlockedAchievementRecord[];

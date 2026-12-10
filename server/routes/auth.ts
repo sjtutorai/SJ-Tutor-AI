@@ -4,6 +4,11 @@ import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import {
+  verifySjIdDirectLogin,
+  hasSjIdVaultRecord,
+  normalizeSjId,
+} from '../services/sjIdVaultService.js';
 
 const router = express.Router();
 
@@ -948,15 +953,73 @@ router.post("/verify-security-secret", async (req, res) => {
 });
 
 /**
- * 5. SJ TUTOR AI ID LOGIN - STEP 1 (ID + 2-Step Password Verification)
- * On success, returns challengeId for entering the 4 or 6-digit Security PIN.
+ * 4B. DIRECT SJ ID + PASSWORD LOGIN (Firebase Authentication backed)
+ * Authenticates SJ-XXXXXXXX + Password directly against Firebase Auth.
+ * - Never exposes email-to-SJ-ID mapping publicly.
+ * - Strictly generic failed-login responses.
+ * - Rate limited by IP + SJ ID.
+ * - Zero password or token logging.
+ */
+router.post("/sj-id-direct-login", async (req, res) => {
+  try {
+    const rawId = typeof req.body?.sjTutorId === "string" ? req.body.sjTutorId : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const normalizedId = normalizeSjId(rawId);
+    const clientIp = req.ip || req.socket.remoteAddress || "client";
+    const rateLimitKey = `direct_${clientIp}_${normalizedId || "unknown"}`;
+
+    const rateCheck = checkRateLimit(rateLimitKey);
+    if (!rateCheck.allowed) {
+      return res.status(429).json({
+        error: "TOO_MANY_ATTEMPTS",
+        message: "Too many login attempts. Please wait and try again.",
+        remainingSeconds: rateCheck.remainingSeconds,
+      });
+    }
+
+    if (!normalizedId || !password) {
+      recordFailedAttempt(rateLimitKey);
+      return res.status(401).json({
+        error: "INVALID_CREDENTIALS",
+        message: "Invalid SJ ID or password.",
+      });
+    }
+
+    const result = await verifySjIdDirectLogin(normalizedId, password);
+    if (!result.ok || !result.uid || !result.email) {
+      recordFailedAttempt(rateLimitKey);
+      return res.status(401).json({
+        error: "INVALID_CREDENTIALS",
+        message: "Invalid SJ ID or password.",
+      });
+    }
+
+    resetFailedAttempts(rateLimitKey);
+    return res.json({
+      success: true,
+      mode: "DIRECT_FIREBASE_AUTH",
+      uid: result.uid,
+      email: result.email,
+      sjTutorId: result.sjTutorId,
+    });
+  } catch {
+    return res.status(500).json({
+      error: "SERVER_ERROR",
+      message: "Authentication request could not be completed.",
+    });
+  }
+});
+
+/**
+ * 5. SJ TUTOR AI ID LOGIN - STEP 1 (Direct Firebase Auth for SJ ID vault accounts, or 2-Step PIN for legacy accounts)
  * NO OTP IS USED!
  */
 router.post("/sjtutor-login-step1", async (req, res) => {
   try {
     const { sjTutorId, password } = req.body;
+    const normalizedId = normalizeSjId(sjTutorId || "");
     const clientIp = req.ip || req.socket.remoteAddress || "client";
-    const rateLimitKey = `${clientIp}_${(sjTutorId || '').toUpperCase()}`;
+    const rateLimitKey = `${clientIp}_${normalizedId}`;
 
     // Rate limit check
     const rateCheck = checkRateLimit(rateLimitKey);
@@ -968,18 +1031,44 @@ router.post("/sjtutor-login-step1", async (req, res) => {
       });
     }
 
-    if (!sjTutorId || !password) {
+    if (!normalizedId || !password) {
       return res.status(400).json({
         error: "VALIDATION_ERROR",
         message: "Please enter your SJ Tutor AI ID and password",
       });
     }
 
-    const account = findAccount(sjTutorId);
+    // If this SJ ID is registered in the secure direct Firebase Auth vault, verify directly (no PIN step)
+    if (hasSjIdVaultRecord(normalizedId)) {
+      const directResult = await verifySjIdDirectLogin(normalizedId, String(password));
+      if (!directResult.ok || !directResult.uid || !directResult.email) {
+        recordFailedAttempt(rateLimitKey);
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "Invalid SJ ID or password.",
+        });
+      }
+      resetFailedAttempts(rateLimitKey);
+      return res.json({
+        success: true,
+        step: "DIRECT_FIREBASE_AUTH",
+        uid: directResult.uid,
+        email: directResult.email,
+        sjTutorId: directResult.sjTutorId,
+      });
+    }
 
-    // If account does NOT exist -> Account Not Found
+    const account = findAccount(normalizedId);
+
+    // If account does NOT exist -> generic failure for SJ-XXXXXXXX format, or legacy fallback
     if (!account) {
       recordFailedAttempt(rateLimitKey);
+      if (/^SJ-[A-Z0-9]{6,12}$/.test(normalizedId)) {
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "Invalid SJ ID or password.",
+        });
+      }
       return res.status(404).json({
         error: "ACCOUNT_NOT_FOUND",
         message: "We couldn't find an SJ Tutor AI account associated with this login. Please try signing up first.",

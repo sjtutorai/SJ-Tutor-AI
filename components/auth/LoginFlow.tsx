@@ -360,17 +360,24 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
     setLoading(true);
     setErrorAlert(null);
     try {
-      const res = await loginSjTutorIdStep1(sjTutorIdInput, sjTutorPassword);
+      const res = await loginSjTutorIdStep1(sjTutorIdInput, sjTutorPassword, rememberMe);
       if (res.status === 'ACCOUNT_NOT_FOUND') {
         setActiveView('ACCOUNT_NOT_FOUND');
         return;
       }
       if (res.status === 'INCORRECT_PASSWORD') {
-        setErrorAlert('The password you entered is incorrect. Please try again.');
+        setErrorAlert(res.message || 'Invalid SJ ID or password.');
         return;
       }
       if (res.status === 'TOO_MANY_ATTEMPTS') {
-        setErrorAlert('Too many failed attempts. Account temporarily locked for 15 minutes.');
+        setErrorAlert('Too many failed attempts. Please wait 15 minutes and try again.');
+        return;
+      }
+      if (res.status === 'SUCCESS') {
+        if (res.user?.uid) {
+          SecurityPinService.markLoginAttempt(res.user.uid);
+        }
+        onSuccess(res.user);
         return;
       }
       if (res.status === 'PIN_REQUIRED') {
@@ -1269,7 +1276,7 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
                     className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/30 text-blue-200 text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-blue-400" />
-                    <span>SJ ID &amp; PIN</span>
+                    <span>SJ ID &amp; Password</span>
                   </button>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
@@ -1336,7 +1343,7 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
               Log in with SJ Tutor AI ID
             </h2>
             <p className="text-sm text-slate-300 mt-1">
-              Enter your unique ID and 2-step verification password.
+              Enter your unique SJ ID and password to sign in directly.
             </p>
           </div>
 
@@ -1348,7 +1355,7 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
               <input
                 type="text"
                 required
-                placeholder="SJTA-XXXXXX"
+                placeholder="SJ-XXXXXXXX"
                 value={sjTutorIdInput}
                 onChange={(e) => setSjTutorIdInput(e.target.value.toUpperCase())}
                 className="w-full px-3.5 py-2.5 font-mono uppercase bg-[#060d22]/90 border border-white/15 rounded-xl text-sm text-white focus:border-blue-400 focus:ring-2 focus:ring-blue-500/40 outline-none transition-all"
@@ -1358,7 +1365,7 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
             <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="block text-xs font-semibold text-slate-200">
-                  2-Step Verification Password
+                  Password
                 </label>
                 <button
                   type="button"
@@ -1395,7 +1402,7 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
               disabled={loading}
               className="w-full mt-2 py-3 bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/25 disabled:opacity-50 cursor-pointer"
             >
-              {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <span>Continue to PIN</span>}
+              {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <span>Sign In with SJ ID</span>}
             </button>
           </form>
 

@@ -36,12 +36,12 @@ function createFirestoreInstance(): Firestore {
   if (isBrowser) {
     try {
       // memoryLocalCache prevents multi-tab localStorage target coordination QuotaExceededError (ID: b815)
-      // while maintaining fast in-session caching and reliable long-polling across iframes and tabs.
+      // while experimentalAutoDetectLongPolling uses fast WebSockets across devices and auto-falls back when needed.
       return initializeFirestore(
         app,
         {
           localCache: memoryLocalCache(),
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
           ignoreUndefinedProperties: true,
         },
         databaseId
@@ -152,6 +152,20 @@ export const isFirestoreOfflineError = (error: unknown): boolean => {
     msg.includes("offline") ||
     msg.includes("could not reach cloud firestore backend") ||
     msg.includes("network error")
+  );
+};
+
+export const isFirestoreQuotaError = (error: unknown): boolean => {
+  if (!error) return false;
+  const code = String((error as { code?: string })?.code || "").toLowerCase();
+  const msg = (
+    error instanceof Error ? error.message : String((error as { message?: string })?.message || error)
+  ).toLowerCase();
+  return (
+    code === "resource-exhausted" ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("quota exceeded") ||
+    msg.includes("free daily write units")
   );
 };
 

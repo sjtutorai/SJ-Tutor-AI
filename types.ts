@@ -148,6 +148,13 @@ export interface UserProfile {
   securityQuestion?: string;
   securityAnswer?: string;
   securityQuestionSetAt?: number;
+  accountType?: 'student' | 'official_demo';
+  isDemoAccount?: boolean;
+  academicProfile?: string;
+  dobIsDemoData?: boolean;
+  phoneIsUnverifiedPlaceholder?: boolean;
+  supportEmail?: string;
+  userSettings?: Partial<UserSettings>;
   lastProfileUpdate?: number;
   lastActivityDate?: string;
   createdAt?: number | any;

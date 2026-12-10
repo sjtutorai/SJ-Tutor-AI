@@ -233,7 +233,8 @@ class GamificationEngine {
         totalScienceQuizzesCompleted: Math.max(0, Math.floor(Number(snap?.totalScienceQuizzesCompleted || 0))),
         totalPracticeQuestionsSolved: Math.max(0, Math.floor(Number(snap?.totalPracticeQuestionsSolved || 0))),
         totalStudyGoalsCompleted: Math.max(0, Math.floor(Number(snap?.totalStudyGoalsCompleted || 0))),
-        leaderboardOptOut: Boolean(snap?.leaderboardOptOut),
+        leaderboardOptOut: Boolean(snap?.leaderboardOptOut || snap?.isDemoAccount),
+        isDemoAccount: Boolean(snap?.isDemoAccount),
         equippedCosmetics: snap?.equippedCosmetics || {},
         ownedCosmetics: Array.isArray(snap?.ownedCosmetics) ? snap.ownedCosmetics : [],
         achievements: Array.isArray(snap?.achievements) ? snap.achievements : [],
@@ -916,6 +917,7 @@ class GamificationEngine {
     const entries: GamificationLeaderboardEntry[] = [];
 
     for (const profile of Object.values(this.state.profiles)) {
+      if (profile.isDemoAccount) continue;
       if (profile.leaderboardOptOut && profile.uid !== options.requesterUid) continue;
       // Do not compare unrelated curricula/classes when filtering by class
       if (options.type === 'class' && options.classNumber && profile.classNumber !== options.classNumber) {
@@ -1023,7 +1025,7 @@ class GamificationEngine {
   }
 
   public getAdminOverview() {
-    const profiles = Object.values(this.state.profiles);
+    const profiles = Object.values(this.state.profiles).filter((p) => !p.isDemoAccount);
     const totalStudents = profiles.length;
     const totalXpIssued = profiles.reduce((s, p) => s + p.totalXP, 0);
     const totalCoinsInCirculation = profiles.reduce((s, p) => s + p.availableCoins, 0);

@@ -581,6 +581,34 @@ export const getNoteFoldersFromFirestore = async (uid: string): Promise<any[]> =
   }
 };
 
+export const saveRemindersToFirestore = async (uid: string, reminders: any[]) => {
+  if (!uid || uid === "guest") return false;
+  try {
+    const docRef = doc(db, "users", uid, "notes", "schedules");
+    await setDoc(docRef, { reminders, updatedAt: Date.now() }, { merge: true });
+    return true;
+  } catch (error: any) {
+    console.error("Error saving reminders to Firestore:", error);
+    return false;
+  }
+};
+
+export const getRemindersFromFirestore = async (uid: string): Promise<any[]> => {
+  if (!uid || uid === "guest") return [];
+  try {
+    const docRef = doc(db, "users", uid, "notes", "schedules");
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists()) {
+      const data = docSnap.data();
+      return Array.isArray(data.reminders) ? data.reminders : [];
+    }
+    return [];
+  } catch (error: any) {
+    console.error("Error getting reminders from Firestore:", error);
+    return [];
+  }
+};
+
 // Helper to clean undefined properties before passing objects to Firestore
 export const removeUndefinedFields = <T>(obj: T): T => {
   if (obj === null || obj === undefined || typeof obj !== "object") return obj;

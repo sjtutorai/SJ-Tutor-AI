@@ -233,7 +233,8 @@ async function mirrorVerifiedStateToFirestore(
       totalScienceQuizzesCompleted: profile.totalScienceQuizzesCompleted,
       totalPracticeQuestionsSolved: profile.totalPracticeQuestionsSolved,
       totalStudyGoalsCompleted: profile.totalStudyGoalsCompleted,
-      leaderboardOptOut: profile.leaderboardOptOut,
+      leaderboardOptOut: Boolean(profile.leaderboardOptOut || profile.isDemoAccount),
+      ...(profile.isDemoAccount ? { isDemoAccount: true } : {}),
       equippedCosmetics: profile.equippedCosmetics || {},
       ownedCosmetics: profile.ownedCosmetics || [],
       achievements: profile.achievements || [],
@@ -286,7 +287,7 @@ async function mirrorVerifiedStateToFirestore(
     // Privacy-safe leaderboard mirror (removes entry if opted out)
     const classPeriodKey = `class_${profile.classNumber}`;
     const classEntryRef = doc(db, 'leaderboards', classPeriodKey, 'entries', profile.uid);
-    if (profile.leaderboardOptOut) {
+    if (profile.leaderboardOptOut || profile.isDemoAccount) {
       await deleteDoc(classEntryRef).catch(() => {});
     } else {
       const statList = Object.values(profile.subjectStats || {});

@@ -3,6 +3,20 @@ import { UserProfile } from '../types';
 
 export const calculateProfileCompletion = (profile?: UserProfile | null): number => {
   if (!profile) return 0;
+
+  if (profile.isDemoAccount || profile.accountType === 'official_demo') {
+    let demoCompletion = 0;
+    if (profile.displayName && profile.displayName.trim().length >= 2) demoCompletion += 15;
+    if (profile.photoURL && profile.photoURL.trim().length > 0) demoCompletion += 15;
+    if (profile.institution && profile.institution.trim().length > 0) demoCompletion += 15;
+    if (profile.state && profile.state.trim().length > 0) demoCompletion += 10;
+    if (profile.district && profile.district.trim().length > 0) demoCompletion += 10;
+    if (profile.bio && profile.bio.trim().length >= 3) demoCompletion += 15;
+    if (profile.academicProfile || profile.grade) demoCompletion += 10;
+    if (profile.learningGoal || profile.learningStyle) demoCompletion += 10;
+    return Math.min(100, demoCompletion);
+  }
+
   let completion = 0;
   
   if (profile.displayName && profile.displayName.trim().length >= 2) completion += 10;
@@ -29,6 +43,20 @@ export const getMissingProfileFields = (profile?: UserProfile | null): string[] 
       "Phone Number", "Learning Goal", "Learning Style"
     ];
   }
+
+  if (profile.isDemoAccount || profile.accountType === 'official_demo') {
+    const missingDemo: string[] = [];
+    if (!profile.displayName || profile.displayName.trim().length < 2) missingDemo.push("Full Name");
+    if (!profile.photoURL || profile.photoURL.trim().length === 0) missingDemo.push("Profile Photo");
+    if (!profile.institution || profile.institution.trim().length === 0) missingDemo.push("School/Institution");
+    if (!profile.state || profile.state.trim().length === 0) missingDemo.push("State");
+    if (!profile.district || profile.district.trim().length === 0) missingDemo.push("District");
+    if (!profile.bio || profile.bio.trim().length < 3) missingDemo.push("About Me");
+    if (!profile.academicProfile && !profile.grade) missingDemo.push("Academic Profile");
+    if (!profile.learningGoal && !profile.learningStyle) missingDemo.push("Learning Preferences");
+    return missingDemo;
+  }
+
   const missing: string[] = [];
   
   if (!profile.displayName || profile.displayName.trim().length < 2) missing.push("Full Name");

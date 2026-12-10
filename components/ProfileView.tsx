@@ -26,7 +26,8 @@ import {
   Trophy,
   Palette,
   Users,
-  Coins
+  Coins,
+  ShieldCheck
 } from 'lucide-react';
 import { HistoryItem } from '../types';
 import { validateAndParsePhone, CountryPhone } from '../utils/phoneUtils';
@@ -488,6 +489,12 @@ const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
             
             <h2 className="text-xl font-bold text-slate-800 dark:text-white">{formData.displayName || 'Scholar'}</h2>
+            {(formData.isDemoAccount || formData.accountType === 'official_demo') && (
+              <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Official Demo Account</span>
+              </div>
+            )}
             <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
               <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
                 Lv.{levelInfo.level} • {levelInfo.rank.name}
@@ -504,10 +511,15 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 <code className="text-xs font-bold text-slate-600 dark:text-slate-300 font-mono tracking-tighter">{formData.registrationNumber}</code>
               </div>
             )}
-            <div className="flex items-center gap-1.5 text-slate-500 text-sm mt-2 mb-4">
+            <div className="flex items-center gap-1.5 text-slate-500 text-sm mt-2 mb-2">
                <Mail className="w-3.5 h-3.5" />
                <span className="truncate max-w-[200px]">{email}</span>
             </div>
+            {formData.supportEmail && (
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
+                Support contact: <span className="font-medium text-slate-700 dark:text-slate-300">{formData.supportEmail}</span>
+              </div>
+            )}
 
             <div className="w-full border-t border-slate-100 pt-4 mb-4">
                <div className="flex justify-between text-sm mb-2">
@@ -779,7 +791,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Date of Birth</label>
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                    <span>Date of Birth</span>
+                    {formData.dobIsDemoData && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                        DEMO DATA
+                      </span>
+                    )}
+                  </label>
                   <div className="relative">
                      <Calendar className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
                      <input
@@ -926,8 +945,13 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-2 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex justify-between items-center">
-                    Phone Number
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex flex-wrap items-center gap-2">
+                    <span>Phone Number</span>
+                    {formData.phoneIsUnverifiedPlaceholder && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                        Unverified Test Placeholder • No OTP/SMS
+                      </span>
+                    )}
                   </label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
@@ -948,7 +972,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                         }`}
                         placeholder="e.g. +91 9876543210"
                       />
-                      {phoneInfo.isValid && (
+                      {phoneInfo.isValid && !formData.phoneIsUnverifiedPlaceholder && (
                         <CheckCircle className="absolute right-3 top-3.5 w-5 h-5 text-emerald-500" />
                       )}
                     </div>

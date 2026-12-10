@@ -1593,14 +1593,103 @@ export async function verifySecuritySecret(params: {
 }
 
 /**
+ * Direct SJ Tutor AI ID + Password Login (Firebase Authentication backed).
+ * Authenticates the exact same Firebase UID as Email + Password login.
+ */
+export async function loginWithSjIdDirect(
+  sjTutorId: string,
+  password: string,
+  rememberMe = true
+): Promise<AuthResult> {
+  const normalizedId = sjTutorId.trim().toUpperCase();
+
+  try {
+    const response = await fetch("/api/auth/sj-id-direct-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sjTutorId: normalizedId, password }),
+    });
+
+    const data = await safeParseAuthJson(response);
+
+    if (!response.ok) {
+      if (data.error === "TOO_MANY_ATTEMPTS" || response.status === 429) {
+        return {
+          status: "TOO_MANY_ATTEMPTS",
+          message: "Too many unsuccessful attempts. Please wait and try again.",
+        };
+      }
+      return {
+        status: "INCORRECT_PASSWORD",
+        message: "Invalid SJ ID or password.",
+      };
+    }
+
+    if (data.mode === "DIRECT_FIREBASE_AUTH" && data.email) {
+      try {
+        await setPersistence(
+          auth,
+          rememberMe ? browserLocalPersistence : browserSessionPersistence
+        );
+      } catch {
+        // non-fatal
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, data.email, password);
+      const fbUser = cred.user;
+      const userDoc = await safeGetDocWithTimeout(doc(db, "users", fbUser.uid), 4000);
+      const profileData: Record<string, any> =
+        userDoc && userDoc.exists() ? userDoc.data() || {} : {};
+
+      const fullProfile = {
+        ...profileData,
+        uid: fbUser.uid,
+        email: profileData.email || fbUser.email || data.email,
+        displayName: profileData.displayName || fbUser.displayName || "SJ Tutor AI",
+        sjTutorId: profileData.sjTutorId || normalizedId,
+        isRegisteredInFirestore: true,
+        hasCompletedOnboarding: true,
+      };
+
+      try {
+        localStorage.setItem(`profile_${fbUser.uid}`, JSON.stringify(fullProfile));
+      } catch {
+        // ignore storage errors
+      }
+      window.dispatchEvent(new Event("sjtutor_user_logged_in"));
+      window.dispatchEvent(new Event("sjtutor_auth_changed"));
+
+      return {
+        status: "SUCCESS",
+        sjTutorId: fullProfile.sjTutorId,
+        user: fullProfile,
+        message: "Welcome back!",
+      };
+    }
+
+    return {
+      status: "INCORRECT_PASSWORD",
+      message: "Invalid SJ ID or password.",
+    };
+  } catch (error: any) {
+    return {
+      status: "ERROR",
+      message: "Unable to complete sign-in. Please try again.",
+      error,
+    };
+  }
+}
+
+/**
  * SJ Tutor AI ID Login - Step 1
- * Validates SJ Tutor AI ID and 2-Step Verification Password.
- * Returns challengeId and required PIN length (4 or 6).
+ * Supports direct Firebase Auth login for SJ-XXXXXXXX vault accounts,
+ * and falls back to 2-Step PIN verification for legacy SJTA-* accounts.
  * (NO OTP!)
  */
 export async function loginSjTutorIdStep1(
   sjTutorId: string,
-  password: string
+  password: string,
+  rememberMe = true
 ): Promise<AuthResult> {
   const normalizedId = sjTutorId.trim().toUpperCase();
 
@@ -1614,6 +1703,12 @@ export async function loginSjTutorIdStep1(
     const data = await safeParseAuthJson(response);
 
     if (!response.ok) {
+      if (data.error === "INVALID_CREDENTIALS") {
+        return {
+          status: "INCORRECT_PASSWORD",
+          message: "Invalid SJ ID or password.",
+        };
+      }
       if (data.error === "ACCOUNT_NOT_FOUND" || response.status === 404) {
         return {
           status: "ACCOUNT_NOT_FOUND",
@@ -1623,7 +1718,7 @@ export async function loginSjTutorIdStep1(
       if (data.error === "INCORRECT_PASSWORD" || response.status === 401) {
         return {
           status: "INCORRECT_PASSWORD",
-          message: "The password you entered is incorrect. Please try again.",
+          message: "Invalid SJ ID or password.",
         };
       }
       if (data.error === "TOO_MANY_ATTEMPTS" || response.status === 429) {
@@ -1638,6 +1733,49 @@ export async function loginSjTutorIdStep1(
       };
     }
 
+    // Direct Firebase Auth login (same Firebase UID as Email + Password)
+    if (data.step === "DIRECT_FIREBASE_AUTH" && data.email) {
+      try {
+        await setPersistence(
+          auth,
+          rememberMe ? browserLocalPersistence : browserSessionPersistence
+        );
+      } catch {
+        // non-fatal
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, data.email, password);
+      const fbUser = cred.user;
+      const userDoc = await safeGetDocWithTimeout(doc(db, "users", fbUser.uid), 4000);
+      const profileData: Record<string, any> =
+        userDoc && userDoc.exists() ? userDoc.data() || {} : {};
+
+      const fullProfile = {
+        ...profileData,
+        uid: fbUser.uid,
+        email: profileData.email || fbUser.email || data.email,
+        displayName: profileData.displayName || fbUser.displayName || "SJ Tutor AI",
+        sjTutorId: profileData.sjTutorId || normalizedId,
+        isRegisteredInFirestore: true,
+        hasCompletedOnboarding: true,
+      };
+
+      try {
+        localStorage.setItem(`profile_${fbUser.uid}`, JSON.stringify(fullProfile));
+      } catch {
+        // ignore storage errors
+      }
+      window.dispatchEvent(new Event("sjtutor_user_logged_in"));
+      window.dispatchEvent(new Event("sjtutor_auth_changed"));
+
+      return {
+        status: "SUCCESS",
+        sjTutorId: fullProfile.sjTutorId,
+        user: fullProfile,
+        message: "Welcome back!",
+      };
+    }
+
     return {
       status: "PIN_REQUIRED",
       challengeId: data.challengeId,
@@ -1648,7 +1786,7 @@ export async function loginSjTutorIdStep1(
       message: `Password verified. Please enter your ${data.pinLength || 6}-digit Security PIN.`,
     };
   } catch (error: any) {
-    console.error("SJ Tutor ID login step 1 error:", error);
+    console.error("SJ Tutor ID login error:", error);
     return {
       status: "ERROR",
       message: "Network error connecting to authentication server.",
