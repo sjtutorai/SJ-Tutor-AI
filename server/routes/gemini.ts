@@ -400,13 +400,8 @@ export class ServerGeminiKeyManager {
   }
 
   public refresh(): ServerKeySlot[] {
-    const preferredProvider = (process.env.AI_PROVIDER || "").trim().toLowerCase();
-
     const zaiDefinitions: Array<{ id: string; provider: "zai"; key: string | undefined }> = [
       { id: "ZAI_API_KEY", provider: "zai", key: process.env.ZAI_API_KEY },
-      { id: "ZAI_API_KEY_1", provider: "zai", key: process.env.ZAI_API_KEY_1 },
-      { id: "ZAI_API_KEY_2", provider: "zai", key: process.env.ZAI_API_KEY_2 },
-      { id: "ZHIPU_API_KEY", provider: "zai", key: process.env.ZHIPU_API_KEY },
     ];
 
     const geminiDefinitions: Array<{ id: string; provider: "gemini"; key: string | undefined }> = [
@@ -420,13 +415,8 @@ export class ServerGeminiKeyManager {
       { id: "VITE_GEMINI_API_KEY", provider: "gemini", key: process.env.VITE_GEMINI_API_KEY },
     ];
 
-    // If AI_PROVIDER=gemini, prioritize Gemini; otherwise prioritize Z.ai whenever ZAI_API_KEY is configured
-    const rawDefinitions =
-      preferredProvider === "gemini"
-        ? [...geminiDefinitions, ...zaiDefinitions]
-        : preferredProvider === "zai"
-        ? [...zaiDefinitions]
-        : [...zaiDefinitions, ...geminiDefinitions];
+    // Prioritize Z.ai whenever ZAI_API_KEY is configured, with Gemini as fallback
+    const rawDefinitions = [...zaiDefinitions, ...geminiDefinitions];
 
     const seen = new Set<string>();
     const newSlots: ServerKeySlot[] = [];
@@ -479,6 +469,14 @@ export class ServerGeminiKeyManager {
     }
     if (msg.includes("timed out")) {
       return "TIMEOUT";
+    }
+    if (
+      msg.includes("insufficient balance") ||
+      msg.includes("no resource package") ||
+      msg.includes("please recharge") ||
+      msg.includes("1113")
+    ) {
+      return "DAILY_QUOTA";
     }
     if (
       status === 429 ||
@@ -1153,7 +1151,7 @@ router.post("/quiz", async (req, res) => {
       - Each question MUST have 4 distinct, non-empty options in the "options" array.
       - "correctAnswerIndex" MUST be the zero-based integer index (0, 1, 2, or 3) of the single correct option.
       - Randomize the position of the correct answer across questions (do not always put the answer at index 0).
-      - "explanation" MUST clearly and concisely explain why the correct option is right.
+      - "explanation" MUST clearly and concisely explain in 1-2 sentences why the correct option is right.
 
       Subject: ${subject}
       Chapter: ${chapterName}
@@ -1163,8 +1161,8 @@ router.post("/quiz", async (req, res) => {
     `;
 
     const isNonEnglish = language.toLowerCase() !== "english";
-    const attemptTimeoutMs = count >= 25 ? 45000 : count >= 10 || isNonEnglish ? 35000 : 25000;
-    const overallDeadlineMs = count >= 25 ? 85000 : 75000;
+    const attemptTimeoutMs = count >= 25 ? 55000 : count >= 10 || isNonEnglish ? 50000 : 40000;
+    const overallDeadlineMs = count >= 25 ? 90000 : 85000;
 
     const questions = await serverGeminiKeyManager.executeWithRotation(
       async (ai, model) => {

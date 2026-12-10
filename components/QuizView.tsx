@@ -182,7 +182,7 @@ const QuizView: React.FC<QuizViewProps> = ({
   // 2. RESULT COUNTING ANIMATION & CONFETTI
   useEffect(() => {
     if (showResultModal) {
-      const finalPercentage = Math.round((score / questions.length) * 100);
+      const finalPercentage = Math.round((score / Math.max(1, questions.length)) * 100);
       
       setCountedScore(0);
       setRingProgress(0);
@@ -254,7 +254,7 @@ const QuizView: React.FC<QuizViewProps> = ({
       setCurrentIndex((prev) => prev + 1);
     } else {
       const finalScore = userAnswers.reduce((acc, ans, idx) => {
-        return ans === questions[idx].correctAnswerIndex ? acc + 1 : acc;
+        return ans === questions[idx]?.correctAnswerIndex ? acc + 1 : acc;
       }, 0);
       setScore(finalScore);
       setQuizCompleted(true);
@@ -437,7 +437,7 @@ const QuizView: React.FC<QuizViewProps> = ({
   // RENDER: RESULTS COMPLETED OVERLAY / MODAL
   // ==========================================
   const renderResultModal = () => {
-    const percentage = Math.round((score / questions.length) * 100);
+    const percentage = Math.round((score / Math.max(1, questions.length)) * 100);
     let message = "Good effort!";
     let BadgeIcon = Award;
     let badgeColor = "from-indigo-400 to-indigo-600 shadow-indigo-500/20";
@@ -467,22 +467,22 @@ const QuizView: React.FC<QuizViewProps> = ({
     return (
       <AnimatePresence>
         {showResultModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-md">
             <motion.div 
               initial={{ opacity: 0, scale: 0.94, y: 30, filter: "blur(4px)" }}
               animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
               exit={{ opacity: 0, scale: 0.94, y: 30, filter: "blur(4px)" }}
               transition={{ type: "spring", damping: 20, stiffness: 120 }}
-              className="bg-white dark:bg-slate-900 rounded-[28px] shadow-2xl overflow-hidden max-w-lg w-full relative border border-slate-100 dark:border-slate-800"
+              className="bg-white dark:bg-slate-900 rounded-[24px] sm:rounded-[28px] shadow-2xl overflow-y-auto max-h-[90vh] custom-scrollbar max-w-lg w-full relative border border-slate-100 dark:border-slate-800"
             >
               <button 
                 onClick={() => setShowResultModal(false)}
-                className="absolute top-5 right-5 p-2 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-full transition-colors z-20 text-slate-400"
+                className="absolute top-3.5 right-3.5 sm:top-5 sm:right-5 p-2 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-full transition-colors z-20 text-slate-400"
               >
                 <X className="w-5 h-5" />
               </button>
 
-              <div className="p-8 text-center">
+              <div className="p-5 sm:p-8 text-center">
                 <div className="relative w-36 h-36 mx-auto mb-6 flex items-center justify-center">
                   <svg className="absolute inset-0 w-full h-full -rotate-90">
                     <circle
@@ -716,14 +716,14 @@ const QuizView: React.FC<QuizViewProps> = ({
       
       {quizCompleted && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-slate-200 dark:border-slate-800 overflow-hidden animate-in slide-in-from-bottom-4 duration-500 flex flex-col min-h-[500px]">
-          <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center shrink-0">
-            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-lg">
-              <CheckCircle className="w-5 h-5 text-emerald-500" />
-              Review Answers & Explanations
+          <div className="px-4 sm:px-6 py-4 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex flex-wrap justify-between items-center gap-2 shrink-0">
+            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-base sm:text-lg">
+              <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
+              <span>Review Answers & Explanations</span>
             </h3>
             <button 
               onClick={() => setShowResultModal(true)}
-              className="text-primary-600 font-bold text-sm hover:underline cursor-pointer"
+              className="text-primary-600 font-bold text-xs sm:text-sm hover:underline cursor-pointer shrink-0"
             >
               View Final Score Card
             </button>
@@ -821,17 +821,17 @@ const QuizView: React.FC<QuizViewProps> = ({
       )}
 
       {/* Main Active Quiz Screen */}
-      <div className={`bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden relative flex-col min-h-[500px] ${quizCompleted ? 'hidden' : 'flex'}`}>
+      <div className={`bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden relative flex-col ${quizCompleted ? 'hidden' : 'flex'}`}>
         {/* Smooth Animated Progress Bar */}
         <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 shrink-0 overflow-hidden">
           <motion.div 
             className="bg-gradient-to-r from-blue-600 via-primary-600 to-violet-600 h-1.5"
-            animate={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+            animate={{ width: `${((currentIndex + 1) / Math.max(1, questions.length)) * 100}%` }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           />
         </div>
 
-        <div className="p-4 sm:p-6 flex-1 overflow-y-auto max-h-[76vh] custom-scrollbar">
+        <div className="p-4 sm:p-6 flex-1">
           {/* Compact Gamification & Session Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800 text-xs">
             <div className="flex items-center gap-2 flex-wrap">
@@ -976,46 +976,47 @@ const QuizView: React.FC<QuizViewProps> = ({
             </motion.div>
           </AnimatePresence>
 
-          <div className="mt-6 flex justify-between items-center gap-4 border-t border-slate-100 dark:border-slate-800 pt-5">
-            {/* Back Button */}
-            {currentIndex > 0 ? (
+        </div>
+
+        <div className="px-4 sm:px-6 py-4 bg-slate-50/70 dark:bg-slate-900/80 border-t border-slate-100 dark:border-slate-800 flex flex-wrap justify-between items-center gap-3 shrink-0">
+          {/* Back Button */}
+          {currentIndex > 0 ? (
+            <motion.button
+              whileHover={{ x: -2 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={handlePrevious}
+              className="inline-flex items-center px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs transition cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 mr-1.5" />
+              Previous
+            </motion.button>
+          ) : (
+            <div />
+          )}
+
+          {/* Next or Skip Button */}
+          <div className="flex items-center gap-3">
+            {userAnswers[currentIndex] === null ? (
               <motion.button
-                whileHover={{ x: -2 }}
+                whileHover={{ x: 2 }}
                 whileTap={{ scale: 0.96 }}
-                onClick={handlePrevious}
-                className="inline-flex items-center px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs transition cursor-pointer"
+                onClick={handleNext}
+                className="inline-flex items-center px-5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 text-amber-700 dark:text-amber-400 rounded-xl font-bold text-xs transition cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4 mr-1.5" />
-                Previous
+                Skip Question
+                <ArrowRight className="w-4 h-4 ml-1.5" />
               </motion.button>
             ) : (
-              <div />
+              <motion.button
+                whileHover={{ scale: 1.03, x: 2 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={handleNext}
+                className="inline-flex items-center px-6 py-2.5 bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-md shadow-primary-500/20 cursor-pointer"
+              >
+                {currentIndex === questions.length - 1 ? 'Finish & Evaluate' : 'Next Question'}
+                <ArrowRight className="w-4 h-4 ml-1.5" />
+              </motion.button>
             )}
-
-            {/* Next or Skip Button */}
-            <div className="flex items-center gap-3">
-              {userAnswers[currentIndex] === null ? (
-                <motion.button
-                  whileHover={{ x: 2 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={handleNext}
-                  className="inline-flex items-center px-5 py-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 text-amber-700 dark:text-amber-400 rounded-xl font-bold text-xs transition cursor-pointer"
-                >
-                  Skip Question
-                  <ArrowRight className="w-4 h-4 ml-1.5" />
-                </motion.button>
-              ) : (
-                <motion.button
-                  whileHover={{ scale: 1.03, x: 2 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={handleNext}
-                  className="inline-flex items-center px-6 py-2.5 bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs transition shadow-md shadow-primary-500/20 cursor-pointer"
-                >
-                  {currentIndex === questions.length - 1 ? 'Finish & Evaluate' : 'Next Question'}
-                  <ArrowRight className="w-4 h-4 ml-1.5" />
-                </motion.button>
-              )}
-            </div>
           </div>
         </div>
       </div>

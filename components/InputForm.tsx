@@ -326,7 +326,7 @@ const InputForm: React.FC<InputFormProps> = ({
         transition={{ duration: 0.35, delay: staggerIdx * 0.055, ease: [0.16, 1, 0.3, 1] }}
         className="space-y-1"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
             <BarChart className="w-3 h-3 text-slate-400" />
             Difficulty
@@ -337,7 +337,7 @@ const InputForm: React.FC<InputFormProps> = ({
             </span>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 border border-slate-200/80 rounded-xl relative">
+        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 border border-slate-200/80 rounded-xl relative isolate">
           {DIFFICULTY_OPTIONS.map((opt) => {
             const isSelected = activeDifficulty === opt.value;
             return (
@@ -392,7 +392,7 @@ const InputForm: React.FC<InputFormProps> = ({
             : 'Summary Creator — Study Details'}
         </motion.h2>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wide ${isRewardMode ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-amber-50 text-amber-700 border-amber-100'}`}>
             {isRewardMode ? (
               <>
@@ -543,7 +543,7 @@ const InputForm: React.FC<InputFormProps> = ({
               transition={{ duration: 0.35, delay: 3 * 0.055, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-1"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Class / Grade</label>
                 {isGradeLocked ? (
                   <button
@@ -612,7 +612,7 @@ const InputForm: React.FC<InputFormProps> = ({
               transition={{ duration: 0.35, delay: 2 * 0.055, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-1"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Class / Grade</label>
                 {isGradeLocked ? (
                   <button
@@ -679,7 +679,7 @@ const InputForm: React.FC<InputFormProps> = ({
               transition={{ duration: 0.35, delay: 3 * 0.055, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-1"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Board</label>
                 {lockBoard ? (
                   <button
@@ -744,7 +744,7 @@ const InputForm: React.FC<InputFormProps> = ({
               transition={{ duration: 0.35, delay: 5 * 0.055, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-1"
             >
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap justify-between items-center gap-1.5">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Chapter Name</label>
                 <button
                   type="button"
@@ -787,7 +787,7 @@ const InputForm: React.FC<InputFormProps> = ({
               transition={{ duration: 0.35, delay: 7 * 0.055, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-1"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">No. of Characters</label>
                 {!isPremium ? (
                   <button
@@ -796,12 +796,12 @@ const InputForm: React.FC<InputFormProps> = ({
                     className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Free accounts: Up to 10,000 characters. Upgrade for 10,000+"
                   >
-                    <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
+                    <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500 shrink-0" />
                     Max 10,000 (Free) • 10,000+ Premium
                   </button>
                 ) : (
                   <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
-                    <Crown className="w-2.5 h-2.5 fill-emerald-500" /> Up to 20,000 Chars
+                    <Crown className="w-2.5 h-2.5 fill-emerald-500 shrink-0" /> Up to 20,000 Chars
                   </span>
                 )}
               </div>
@@ -811,11 +811,15 @@ const InputForm: React.FC<InputFormProps> = ({
                   type="number"
                   value={data.maxCharacters || 5000}
                   onChange={(e) => {
-                    const val = parseInt(e.target.value);
+                    const val = parseInt(e.target.value, 10);
                     if (!isNaN(val)) {
-                      if (!isPremium && val > 10000) {
+                      if (val < 0) {
+                        onChange('maxCharacters', 500);
+                      } else if (!isPremium && val > 10000) {
                         onChange('maxCharacters', 10000);
                         onOpenUpgrade?.();
+                      } else if (val > 20000) {
+                        onChange('maxCharacters', 20000);
                       } else {
                         onChange('maxCharacters', val);
                       }
@@ -832,9 +836,9 @@ const InputForm: React.FC<InputFormProps> = ({
                 />
               </div>
               {!isPremium && (
-                <p className="text-[9px] text-slate-400 flex items-center gap-1 pt-0.5">
-                  <Crown className="w-2.5 h-2.5 text-amber-500" />
-                  Free accounts support up to 10,000 characters. Upgrade to Premium for 10,000+ extensive notes!
+                <p className="text-[9px] text-slate-400 flex items-start gap-1 pt-0.5 leading-relaxed">
+                  <Crown className="w-2.5 h-2.5 text-amber-500 shrink-0 mt-0.5" />
+                  <span>Free accounts support up to 10,000 characters. Upgrade to Premium for 10,000+ extensive notes!</span>
                 </p>
               )}
             </motion.div>
@@ -842,9 +846,12 @@ const InputForm: React.FC<InputFormProps> = ({
             {renderDifficultySelector(8)}
 
             <div className="col-span-full mt-1">
-              <p className="text-[10px] text-slate-400 flex items-center gap-1">
-                <Zap className="w-3 h-3 text-amber-500" />
-                Tip: Customize <span className="font-bold text-primary-600">No. of Characters</span> (e.g. 5,000) and <span className="font-bold text-primary-600">Difficulty</span> for syllabus-aligned study notes!
+              <p className="text-[11px] text-slate-500 flex items-start gap-1.5 leading-relaxed">
+                <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                <span>
+                  Tip: Customize <span className="font-bold text-primary-600">No. of Characters</span> (e.g. 5,000) and{' '}
+                  <span className="font-bold text-primary-600">Difficulty</span> for syllabus-aligned study notes!
+                </span>
               </p>
             </div>
           </>
@@ -859,7 +866,7 @@ const InputForm: React.FC<InputFormProps> = ({
               transition={{ duration: 0.35, delay: 7 * 0.055, ease: [0.16, 1, 0.3, 1] }}
               className="space-y-1"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">No. of Questions</label>
                 {!isPremium ? (
                   <button
@@ -868,12 +875,12 @@ const InputForm: React.FC<InputFormProps> = ({
                     className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Free accounts: Up to 15 questions. Upgrade for 15+"
                   >
-                    <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
+                    <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500 shrink-0" />
                     Max 15 (Free) • 15+ Premium
                   </button>
                 ) : (
                   <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
-                    <Crown className="w-2.5 h-2.5 fill-emerald-500" /> Up to 50 Questions
+                    <Crown className="w-2.5 h-2.5 fill-emerald-500 shrink-0" /> Up to 50 Questions
                   </span>
                 )}
               </div>
@@ -883,11 +890,15 @@ const InputForm: React.FC<InputFormProps> = ({
                   type="number"
                   value={data.questionCount || ''}
                   onChange={(e) => {
-                    const val = parseInt(e.target.value);
+                    const val = parseInt(e.target.value, 10);
                     if (!isNaN(val)) {
-                      if (!isPremium && val > 15) {
+                      if (val < 0) {
+                        onChange('questionCount', 1);
+                      } else if (!isPremium && val > 15) {
                         onChange('questionCount', 15);
                         onOpenUpgrade?.();
+                      } else if (val > 50) {
+                        onChange('questionCount', 50);
                       } else {
                         onChange('questionCount', val);
                       }
@@ -908,9 +919,9 @@ const InputForm: React.FC<InputFormProps> = ({
                 />
               </div>
               {!isPremium && (
-                <p className="text-[9px] text-slate-400 flex items-center gap-1 pt-0.5">
-                  <Crown className="w-2.5 h-2.5 text-amber-500" />
-                  Free accounts can generate up to 15 questions. Upgrade to Premium for 15+ questions (up to 50)!
+                <p className="text-[9px] text-slate-400 flex items-start gap-1 pt-0.5 leading-relaxed">
+                  <Crown className="w-2.5 h-2.5 text-amber-500 shrink-0 mt-0.5" />
+                  <span>Free accounts can generate up to 15 questions. Upgrade to Premium for 15+ questions (up to 50)!</span>
                 </p>
               )}
             </motion.div>
@@ -920,9 +931,14 @@ const InputForm: React.FC<InputFormProps> = ({
             {/* Helper text for the challenge */}
             {data.questionCount !== 10 || data.difficulty !== 'Hard' ? (
               <div className="col-span-full mt-1">
-                 <p className="text-[10px] text-slate-400 flex items-center gap-1">
-                   <Zap className="w-3 h-3" />
-                   Tip: Select <span className="font-bold text-primary-600">10 Questions</span> with <span className="font-bold text-primary-600">Hard</span> difficulty and score <span className="font-bold text-emerald-600">75%+</span> to earn <span className="font-bold text-emerald-600">50 Credits</span>!
+                 <p className="text-[11px] text-slate-500 flex items-start gap-1.5 leading-relaxed">
+                   <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                   <span>
+                     Tip: Select <span className="font-bold text-primary-600">10 Questions</span> with{' '}
+                     <span className="font-bold text-primary-600">Hard</span> difficulty and score{' '}
+                     <span className="font-bold text-emerald-600">75%+</span> to earn{' '}
+                     <span className="font-bold text-emerald-600">50 Credits</span>!
+                   </span>
                  </p>
               </div>
             ) : null}

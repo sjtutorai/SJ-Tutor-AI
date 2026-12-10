@@ -2682,7 +2682,12 @@ const App: React.FC = () => {
         ).catch(() => {});
       } else if (mode === AppMode.QUIZ) {
         setQuizData(null);
-        const questions = await GeminiService.generateQuiz(formData);
+        const isPrem = Boolean(userProfile.planType && userProfile.planType !== "Free");
+        const normalizedCount = Math.max(1, Math.min(isPrem ? 50 : 15, Number(formData.questionCount) || 5));
+        const questions = await GeminiService.generateQuiz({
+          ...formData,
+          questionCount: normalizedCount,
+        });
         setQuizData(questions);
         addToHistory(AppMode.QUIZ, questions);
         deductCredit(cost);
@@ -3726,36 +3731,40 @@ const App: React.FC = () => {
           );
         }
         return (
-          <div className="max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="max-w-4xl mx-auto pb-24 sm:pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <InputForm
               data={formData}
               mode={AppMode.SUMMARY}
               onChange={handleFormChange}
               onFillSample={handleFillSample}
+              disabled={loading}
               lockGradeClass={!userProfile.planType || userProfile.planType === 'Free'}
               userProfile={userProfile}
               onOpenUpgrade={openPremiumModal}
             />
             {error && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-4 flex items-center justify-between gap-3 animate-error-shake border border-red-100">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 flex-shrink-0" />
-                  <p className="text-sm font-medium">{error}</p>
+              <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100">
+                <div className="flex items-start sm:items-center gap-2 min-w-0">
+                  <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
+                  <p className="text-sm font-medium break-words">{error}</p>
                 </div>
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={handleGenerate}
-                  className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-semibold shrink-0 transition flex items-center gap-1 shadow-sm"
+                  className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shrink-0 self-end sm:self-auto transition flex items-center gap-1 shadow-sm"
                 >
                   <Sparkles className="w-3.5 h-3.5" /> Retry
                 </button>
               </div>
             )}
             <motion.button
+              type="button"
+              disabled={loading}
               whileHover={{ y: -2, scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
               onClick={handleGenerate}
-              className="btn-glow-border w-full py-4 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group cursor-pointer"
+              className="btn-glow-border w-full py-4 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group disabled:opacity-60 cursor-pointer"
             >
               <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform duration-300" />
               <span>Generate Summary</span>
@@ -3804,12 +3813,13 @@ const App: React.FC = () => {
           );
         }
         return (
-          <div className="max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="max-w-4xl mx-auto pb-24 sm:pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <InputForm
               data={formData}
               mode={AppMode.HOMEWORK}
               onChange={handleFormChange}
               onFillSample={handleFillSample}
+              disabled={loading}
               lockGradeClass={!userProfile.planType || userProfile.planType === 'Free'}
               userProfile={userProfile}
               onOpenUpgrade={openPremiumModal}
@@ -3817,28 +3827,31 @@ const App: React.FC = () => {
               homeworkFiles={homeworkFiles}
             />
             {error && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-4 flex items-center justify-between gap-3 animate-error-shake border border-red-100">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 flex-shrink-0" />
-                  <p className="text-sm font-medium">{error}</p>
+              <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100">
+                <div className="flex items-start sm:items-center gap-2 min-w-0">
+                  <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
+                  <p className="text-sm font-medium break-words">{error}</p>
                 </div>
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={handleGenerate}
-                  className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-semibold shrink-0 transition flex items-center gap-1 shadow-sm"
+                  className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shrink-0 self-end sm:self-auto transition flex items-center gap-1 shadow-sm"
                 >
                   <Sparkles className="w-3.5 h-3.5" /> Retry
                 </button>
               </div>
             )}
             <motion.button
+              type="button"
               whileHover={{ y: -2, scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
               onClick={handleGenerate}
               disabled={
-                !formData.subject &&
-                homeworkFiles.length === 0 &&
-                !formData.homeworkQuery
+                loading ||
+                (!formData.subject &&
+                  homeworkFiles.length === 0 &&
+                  !formData.homeworkQuery)
               }
               className="btn-glow-border w-full py-4 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group disabled:opacity-50 cursor-pointer"
             >
@@ -3914,36 +3927,40 @@ const App: React.FC = () => {
           );
         }
         return (
-          <div className="max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="max-w-4xl mx-auto pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <InputForm
               data={formData}
               mode={AppMode.QUIZ}
               onChange={handleFormChange}
               onFillSample={handleFillSample}
+              disabled={loading}
               lockGradeClass={!userProfile.planType || userProfile.planType === 'Free'}
               userProfile={userProfile}
               onOpenUpgrade={openPremiumModal}
             />
             {error && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-4 flex items-center justify-between gap-3 animate-error-shake border border-red-100">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 flex-shrink-0" />
-                  <p className="text-sm font-medium">{error}</p>
+              <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100">
+                <div className="flex items-start sm:items-center gap-2 min-w-0">
+                  <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
+                  <p className="text-sm font-medium break-words">{error}</p>
                 </div>
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={handleGenerate}
-                  className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-semibold shrink-0 transition flex items-center gap-1 shadow-sm"
+                  className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shrink-0 self-end sm:self-auto transition flex items-center gap-1 shadow-sm"
                 >
                   <BrainCircuit className="w-3.5 h-3.5" /> Retry
                 </button>
               </div>
             )}
             <motion.button
+              type="button"
+              disabled={loading}
               whileHover={{ y: -2, scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
               onClick={handleGenerate}
-              className="btn-glow-border w-full py-4 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group cursor-pointer"
+              className="btn-glow-border w-full py-4 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group disabled:opacity-60 cursor-pointer"
             >
               <BrainCircuit className="w-5 h-5 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" />
               <span>Generate Quiz</span>
@@ -5008,8 +5025,8 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* Floating Daily Streak Hub Widget (hidden during Deep Work Focus, AI Tutor, and active Quizzes/Exams) */}
-      {!isDeepWorkActive && mode !== AppMode.TUTOR && !isQuizOrExamActive && (
+      {/* Floating Daily Streak Hub Widget (hidden during Deep Work Focus, AI Tutor, and Quiz Creator/Active Quizzes) */}
+      {!isDeepWorkActive && mode !== AppMode.TUTOR && mode !== AppMode.QUIZ && !isQuizOrExamActive && (
         <FloatingStreakWidget
           userProfile={userProfile}
           userId={user ? user.uid : null}

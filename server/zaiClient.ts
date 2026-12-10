@@ -8,42 +8,15 @@
  */
 
 const DEFAULT_ZAI_BASE_URL = "https://api.z.ai/api/paas/v4";
-const DEFAULT_ZAI_MODELS = ["glm-4.5-flash", "glm-4.5", "glm-4.7"];
-const DEFAULT_ZAI_VISION_MODEL = "glm-4.5v";
-
-const ALLOWED_ZAI_HOSTS = new Set(["api.z.ai", "open.bigmodel.cn"]);
-
-function resolveSafeZaiBaseUrl(): string {
-  const raw = (process.env.ZAI_BASE_URL || "").trim();
-  if (!raw) return DEFAULT_ZAI_BASE_URL;
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    const isAllowedHost =
-      ALLOWED_ZAI_HOSTS.has(host) ||
-      host.endsWith(".z.ai") ||
-      host.endsWith(".bigmodel.cn");
-    if (parsed.protocol === "https:" && isAllowedHost) {
-      return raw.replace(/\/+$/, "");
-    }
-  } catch {
-    // Fall back to default safe Z.ai endpoint
-  }
-  return DEFAULT_ZAI_BASE_URL;
-}
+const DEFAULT_ZAI_MODELS = ["glm-4.5-flash", "glm-4.7-flash"];
+const DEFAULT_ZAI_VISION_MODEL = "glm-4.6v-flash";
 
 export function getConfiguredZaiModels(): string[] {
-  const primary = (process.env.ZAI_MODEL || "").trim();
-  const candidates = primary ? [primary, ...DEFAULT_ZAI_MODELS] : [...DEFAULT_ZAI_MODELS];
-  const unique: string[] = [];
-  for (const m of candidates) {
-    if (m && !unique.includes(m)) unique.push(m);
-  }
-  return unique;
+  return [...DEFAULT_ZAI_MODELS];
 }
 
 export function getConfiguredZaiVisionModel(): string {
-  return (process.env.ZAI_VISION_MODEL || "").trim() || DEFAULT_ZAI_VISION_MODEL;
+  return DEFAULT_ZAI_VISION_MODEL;
 }
 
 type OpenAIMessageContentPart =
@@ -216,8 +189,7 @@ export function createZaiCompatibleClient(
   apiKey: string,
   timeoutMs = 55000
 ): ZaiCompatibleClient {
-  const baseUrl = resolveSafeZaiBaseUrl();
-  const endpoint = `${baseUrl}/chat/completions`;
+  const endpoint = `${DEFAULT_ZAI_BASE_URL}/chat/completions`;
 
   const buildRequestBody = (
     params: { model: string; contents: any; config?: any },
@@ -232,6 +204,7 @@ export function createZaiCompatibleClient(
       model: targetModel,
       messages,
       stream,
+      max_tokens: isJsonMode ? 6144 : 4096,
     };
 
     // Only set json_object response_format when root schema is OBJECT (ARRAY schemas expect [...])
@@ -239,8 +212,9 @@ export function createZaiCompatibleClient(
       body.response_format = { type: "json_object" };
     }
 
-    // Keep JSON/structured tasks fast on GLM-4.5+ / GLM-4.7 by disabling extended thinking tokens
-    if (isJsonMode && /^glm-4\.[567]/i.test(targetModel)) {
+    // Always disable extended thinking tokens on GLM-4.5/4.6/4.7 Flash models so
+    // both streaming and JSON responses start immediately instead of timing out.
+    if (/^glm-4\.[567]/i.test(targetModel)) {
       body.thinking = { type: "disabled" };
     }
 
