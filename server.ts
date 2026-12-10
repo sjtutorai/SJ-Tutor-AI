@@ -1,12 +1,12 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import authRoutes from "./server/routes/auth";
-import geminiRoutes, { serverGeminiKeyManager } from "./server/routes/gemini";
-import gamificationRoutes from "./server/routes/gamification";
-import { pushNotificationService } from "./server/services/pushNotificationService";
-import { setupGeminiLiveWebSocket } from "./server/services/geminiLiveService";
-import { getFirebaseBackendStatus, verifyFirebaseUserWithBackend, checkFirebaseEmailWithBackend } from "./server/services/firebaseBackendService";
+import authRoutes from "./server/routes/auth.js";
+import geminiRoutes, { serverGeminiKeyManager } from "./server/routes/gemini.js";
+import gamificationRoutes from "./server/routes/gamification.js";
+import { pushNotificationService } from "./server/services/pushNotificationService.js";
+import { setupGeminiLiveWebSocket } from "./server/services/geminiLiveService.js";
+import { getFirebaseBackendStatus, verifyFirebaseUserWithBackend, checkFirebaseEmailWithBackend } from "./server/services/firebaseBackendService.js";
 import path from "path";
 import fs from "fs";
 

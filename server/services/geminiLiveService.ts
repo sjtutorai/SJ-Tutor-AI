@@ -1,8 +1,8 @@
 import { Server as HttpServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { Modality, LiveServerMessage } from "@google/genai";
-import { createDedicatedGeminiClient, getServerGeminiClient } from "../geminiClient";
-import { serverGeminiKeyManager } from "../routes/gemini";
+import { createDedicatedGeminiClient, getServerGeminiClient } from "../geminiClient.js";
+import { serverGeminiKeyManager } from "../routes/gemini.js";
 
 /**
  * Sets up Gemini Live API bidirectional audio/video WebSocket bridging.

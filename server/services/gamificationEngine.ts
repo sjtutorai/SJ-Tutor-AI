@@ -24,7 +24,7 @@ import {
   StudentClassNumber,
   SubjectPerformanceStats,
   UnlockedAchievementRecord,
-} from '../../shared/gamificationConfig';
+} from '../../shared/gamificationConfig.js';
 
 const SIGNING_SECRET =
   (process.env.GAMIFICATION_SIGNING_SECRET || '').trim() ||

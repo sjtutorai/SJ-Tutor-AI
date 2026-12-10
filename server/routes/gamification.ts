@@ -1,15 +1,15 @@
 import { Router, Request, Response } from 'express';
 import { Type } from '@google/genai';
-import { verifyFirebaseUserWithBackend } from '../services/firebaseBackendService';
-import { gamificationEngine } from '../services/gamificationEngine';
-import { serverGeminiKeyManager } from './gemini';
+import { verifyFirebaseUserWithBackend } from '../services/firebaseBackendService.js';
+import { gamificationEngine } from '../services/gamificationEngine.js';
+import { serverGeminiKeyManager } from './gemini.js';
 import {
   COSMETIC_CATALOG,
   CosmeticCategory,
   getClassAdaptiveProfile,
   parseStudentClassNumber,
   StudentClassNumber,
-} from '../../shared/gamificationConfig';
+} from '../../shared/gamificationConfig.js';
 
 const router = Router();
 const ADMIN_EMAIL = 'sjtutorai@gmail.com';

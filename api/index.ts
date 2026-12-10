@@ -1,14 +1,14 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import authRoutes from "../server/routes/auth";
-import geminiRoutes, { serverGeminiKeyManager } from "../server/routes/gemini";
-import gamificationRoutes from "../server/routes/gamification";
+import authRoutes from "../server/routes/auth.js";
+import geminiRoutes, { serverGeminiKeyManager } from "../server/routes/gemini.js";
+import gamificationRoutes from "../server/routes/gamification.js";
 import {
   getFirebaseBackendStatus,
   verifyFirebaseUserWithBackend,
   checkFirebaseEmailWithBackend,
-} from "../server/services/firebaseBackendService";
+} from "../server/services/firebaseBackendService.js";
 
 dotenv.config({ override: false });
 serverGeminiKeyManager.refresh();
@@ -19,11 +19,27 @@ app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
+  const keyStatus = serverGeminiKeyManager.getStatus();
+  res.json({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    aiConfigured: keyStatus.totalKeys > 0,
+  });
 });
 
 app.get("/api/firebase/status", (_req, res) => {
   res.json(getFirebaseBackendStatus());
+});
+
+app.get("/api/firebase/hosting-info", (_req, res) => {
+  const status = getFirebaseBackendStatus();
+  res.json({
+    site: status.hostingSite,
+    url: status.hostingUrl,
+    domains: status.hostingDomainAliases,
+    projectId: status.projectId,
+    status: "active",
+  });
 });
 
 app.post("/api/firebase/verify-token", async (req, res) => {

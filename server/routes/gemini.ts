@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { Type, ThinkingLevel } from "@google/genai";
-import { createDedicatedGeminiClient } from "../geminiClient";
-import { getClassAdaptiveProfile } from "../../shared/gamificationConfig";
+import { createDedicatedGeminiClient } from "../geminiClient.js";
+import { getClassAdaptiveProfile } from "../../shared/gamificationConfig.js";
 
 const DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
 
@@ -394,7 +394,10 @@ export class ServerGeminiKeyManager {
       { id: "GEMINI_API_KEY_1", key: process.env.GEMINI_API_KEY_1 },
       { id: "GEMINI_API_KEY_2", key: process.env.GEMINI_API_KEY_2 },
       { id: "GEMINI_API_KEY_3", key: process.env.GEMINI_API_KEY_3 },
+      { id: "GOOGLE_API_KEY", key: process.env.GOOGLE_API_KEY },
+      { id: "GOOGLE_GENERATIVE_AI_API_KEY", key: process.env.GOOGLE_GENERATIVE_AI_API_KEY },
       { id: "API_KEY", key: process.env.API_KEY },
+      { id: "VITE_GEMINI_API_KEY", key: process.env.VITE_GEMINI_API_KEY },
     ];
 
     const seen = new Set<string>();

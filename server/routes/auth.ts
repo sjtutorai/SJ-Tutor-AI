@@ -2,12 +2,15 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 const router = express.Router();
 
-// Directory for durable accounts persistence
-const DATA_DIR = path.join(process.cwd(), 'data');
+// Directory for durable accounts persistence (uses /tmp on read-only serverless runtimes like Vercel)
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'sjtutor-auth-data')
+  : path.join(process.cwd(), 'data');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'sj_tutor_accounts.json');
 const IDENTITIES_FILE = path.join(DATA_DIR, 'linked_identities.json');
 

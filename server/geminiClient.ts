@@ -16,7 +16,10 @@ export function getServerGeminiClient(explicitKey?: string): { ai: GoogleGenAI; 
     (process.env.GEMINI_API_KEY_1 || "").trim() ||
     (process.env.GEMINI_API_KEY_2 || "").trim() ||
     (process.env.GEMINI_API_KEY_3 || "").trim() ||
-    (process.env.API_KEY || "").trim();
+    (process.env.GOOGLE_API_KEY || "").trim() ||
+    (process.env.GOOGLE_GENERATIVE_AI_API_KEY || "").trim() ||
+    (process.env.API_KEY || "").trim() ||
+    (process.env.VITE_GEMINI_API_KEY || "").trim();
 
   if (!activeKey) {
     throw new Error("Missing GEMINI_API_KEY in server environment. Please configure your key in Settings > Secrets.");
