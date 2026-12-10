@@ -13,7 +13,7 @@ import { serverGeminiKeyManager } from "../routes/gemini";
  *  - { video: base64_jpeg }
  *  - { text: string }
  *
- * Server forwards to Gemini Live (gemini-3.8-live), then streams back:
+ * Server forwards to Gemini Live (gemini-4-live), then streams back:
  *  - { audio: base64_24khz_pcm }
  *  - { transcript: string }
  *  - { inputTranscript: string }
@@ -77,7 +77,7 @@ export function setupGeminiLiveWebSocket(server: HttpServer) {
         try {
           const ai = createDedicatedGeminiClient(apiKey);
           session = await ai.live.connect({
-            model: "gemini-3.8-live",
+            model: "gemini-4-live",
             config: {
               responseModalities: [Modality.AUDIO],
               outputAudioTranscription: {},

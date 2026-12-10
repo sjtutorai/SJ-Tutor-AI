@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import { Type, ThinkingLevel } from "@google/genai";
 import { createDedicatedGeminiClient } from "../geminiClient";
 
-const DEFAULT_GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+const DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
 
 const SUPPORTED_INLINE_MIME_PREFIXES = ["image/", "audio/", "video/"];
 const SUPPORTED_INLINE_MIME_EXACT = new Set(["application/pdf"]);

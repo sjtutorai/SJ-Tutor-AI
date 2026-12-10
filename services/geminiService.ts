@@ -148,16 +148,24 @@ function validateAndNormalizeQuizClient(parsed: unknown, requestedCount: number)
 async function fetchWithWarmupRetry(
   url: string,
   init: RequestInit,
-  retries = 1,
-  timeoutMs = 85000
+  retries = 2,
+  timeoutMs = 85000,
+  htmlWarmupRetries = 4,
+  attempt = 0
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
+    const mergedHeaders = new Headers(init.headers || {});
+    if (!mergedHeaders.has("Accept")) {
+      mergedHeaders.set("Accept", "application/json, text/event-stream");
+    }
     res = await fetch(url, {
       credentials: "include",
+      cache: "no-store",
       ...init,
+      headers: mergedHeaders,
       signal: init.signal || controller.signal,
     });
   } catch (err: any) {
@@ -165,28 +173,42 @@ async function fetchWithWarmupRetry(
     if (err?.name === "AbortError") {
       throw new Error("The request timed out while waiting for the AI server. Please click Retry.");
     }
+    if (retries > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return fetchWithWarmupRetry(url, init, retries - 1, timeoutMs, htmlWarmupRetries, attempt + 1);
+    }
     throw new Error("Unable to reach the AI server. Please check your connection and try again.");
   } finally {
     clearTimeout(timer);
   }
 
   const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  const isHtmlWarmup = contentType.includes("text/html");
   const isNonJsonError =
     !res.ok &&
     !contentType.includes("application/json") &&
     !contentType.includes("text/event-stream");
 
-  if (
-    retries > 0 &&
-    (res.status === 502 ||
-      res.status === 503 ||
-      res.status === 504 ||
-      contentType.includes("text/html") ||
-      (res.status >= 500 && isNonJsonError))
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    return fetchWithWarmupRetry(url, init, retries - 1, timeoutMs);
+  // During server restart or Cloud Run warmup, the preview proxy returns an HTTP 200 HTML interstitial.
+  // Retry with progressive backoff until the Express backend is ready.
+  if (isHtmlWarmup && htmlWarmupRetries > 0) {
+    const delayMs = 1500 + attempt * 1000;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return fetchWithWarmupRetry(url, init, retries, timeoutMs, htmlWarmupRetries - 1, attempt + 1);
   }
+
+  const isTransientGatewayError =
+    res.status === 502 ||
+    res.status === 504 ||
+    (res.status === 503 && !contentType.includes("application/json")) ||
+    (res.status >= 500 && isNonJsonError);
+
+  if (retries > 0 && isTransientGatewayError) {
+    const delayMs = 1200 + attempt * 800;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return fetchWithWarmupRetry(url, init, retries - 1, timeoutMs, htmlWarmupRetries, attempt + 1);
+  }
+
   return res;
 }
 
@@ -203,7 +225,13 @@ async function safeReadJsonResponse(res: Response, actionLabel: string): Promise
   try {
     parsed = JSON.parse(rawText);
   } catch {
+    const looksLikeHtml = /^\s*</.test(rawText);
     console.warn(`[${actionLabel}] Unexpected non-JSON response (HTTP ${res.status}):`, rawText.slice(0, 300));
+    if (looksLikeHtml) {
+      throw new Error(
+        `The AI server is currently restarting or warming up. Please wait a few seconds and click Retry.`
+      );
+    }
     throw new Error(
       `${actionLabel} encountered a temporary AI server error (HTTP ${res.status}). Please wait a moment and click Retry.`
     );
