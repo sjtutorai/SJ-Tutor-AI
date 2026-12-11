@@ -520,17 +520,22 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Initialize form data with auto-saved local copies or fallback language from settings
+  // Initialize form data with auto-saved local copies while always keeping Settings language as initial default
   const [formData, setFormData] = useState<StudyRequestData>(() => {
+    const settings = SettingsService.getSettings();
     try {
       const saved = localStorage.getItem('sjtutor_autosave_form_data');
       if (saved) {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        return {
+          ...INITIAL_FORM_DATA,
+          ...parsed,
+          language: settings.learning.language || parsed.language || INITIAL_FORM_DATA.language,
+        };
       }
     } catch (e) {
       console.warn("Could not load autosaved form data", e);
     }
-    const settings = SettingsService.getSettings();
     return {
       ...INITIAL_FORM_DATA,
       language: settings.learning.language || INITIAL_FORM_DATA.language,

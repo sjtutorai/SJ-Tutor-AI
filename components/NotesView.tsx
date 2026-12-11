@@ -8,7 +8,7 @@ import {
   StickyNote, Bell, Edit3, Loader2, Folder, FolderPlus, FolderOpen, 
   ChevronRight, Star,
   CheckCircle2, Circle, Download, Mic, MicOff, Square,
-  FolderCheck, Check, Type, GraduationCap, School, Languages, BookOpen,
+  FolderCheck, Check, Type, GraduationCap, School, BookOpen,
   User, FileText, BarChart, Crown, Zap
 } from 'lucide-react';
 import { GeminiService } from '../services/geminiService';
@@ -18,6 +18,7 @@ import remarkGfm from 'remark-gfm';
 import { ExportModal } from './ExportModal';
 import LoadingState from './LoadingState';
 import SmartTimetableGenerator from './SmartTimetableGenerator';
+import { LanguageSelector } from './LanguageSelector';
 import { 
   saveNotesToFirestore,
   saveNoteFoldersToFirestore,
@@ -1780,10 +1781,12 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                       initial={{ opacity: 0, y: 12 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                      className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 relative overflow-hidden"
+                      className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 relative"
                     >
                       {/* Background decoration */}
-                      <div className="absolute top-0 right-0 w-32 h-32 bg-primary-50 dark:bg-primary-900/20 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
+                      <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-primary-50 dark:bg-primary-900/20 rounded-full blur-3xl -mr-16 -mt-16" />
+                      </div>
 
                       <div className="flex flex-wrap justify-between items-center gap-3 mb-5 relative z-10 perspective-1200">
                         <div>
@@ -1793,7 +1796,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                             transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
                             className="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2 preserve-3d group"
                           >
-                            <BookOpen className="w-4 h-4 text-primary-600 group-hover:rotate-12 transition-transform duration-300" />
+                            <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400 group-hover:rotate-12 transition-transform duration-300" />
                             <span>AI Syllabus Notes Generator — Study Details</span>
                           </motion.h2>
                           <p className="text-xs text-slate-400 mt-0.5">
@@ -1802,7 +1805,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wide bg-amber-50 text-amber-700 border-amber-100">
+                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wide bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-100 dark:border-amber-800/60">
                             <Zap className="w-3 h-3 fill-amber-500 text-amber-500" />
                             Cost: 20 Credits
                           </div>
@@ -1812,10 +1815,10 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                             whileHover={{ scale: 1.05, y: -1 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={handleFillSample}
-                            className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-100 rounded-full transition-colors uppercase tracking-wide cursor-pointer group"
+                            className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/40 hover:bg-primary-100 dark:hover:bg-primary-900/50 border border-primary-100 dark:border-primary-800/60 rounded-full transition-colors uppercase tracking-wide cursor-pointer group"
                             title="Fill with sample data"
                           >
-                            <Sparkles className="w-3 h-3 fill-primary-400 text-primary-600 group-hover:rotate-12 transition-transform duration-300" />
+                            <Sparkles className="w-3 h-3 fill-primary-400 text-primary-600 dark:text-primary-400 group-hover:rotate-12 transition-transform duration-300" />
                             Try Example
                           </motion.button>
                         </div>
@@ -1927,27 +1930,19 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                           </div>
                         </motion.div>
 
-                        {/* 4. Language */}
+                        {/* 4. Language — Searchable All World Languages */}
                         <motion.div
                           initial={{ opacity: 0, y: 14 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.35, delay: 4 * 0.055, ease: [0.16, 1, 0.3, 1] }}
-                          className="space-y-1"
+                          className="space-y-1 relative z-20"
                         >
-                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Language</label>
-                          <div className="relative group">
-                            <Languages className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 group-focus-within:scale-110 group-hover:scale-110 group-hover:rotate-6 transition-all duration-300 pointer-events-none" />
-                            <select
-                              value={languageInput}
-                              onChange={(e) => setLanguageInput(e.target.value)}
-                              className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all text-slate-900 dark:text-white text-sm"
-                            >
-                              <option value="English">English</option>
-                              <option value="Hindi">Hindi</option>
-                              <option value="Spanish">Spanish</option>
-                              <option value="French">French</option>
-                            </select>
-                          </div>
+                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Language</label>
+                          <LanguageSelector
+                            value={languageInput}
+                            onChange={setLanguageInput}
+                            settingsDefaultLanguage={SettingsService.getSettings().learning?.language || 'English'}
+                          />
                         </motion.div>
 
                         {/* 5. Chapter / Topic with Voice Dictate */}
@@ -1958,12 +1953,14 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                           className="space-y-1"
                         >
                           <div className="flex items-center justify-between">
-                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Chapter Name</label>
+                            <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Chapter Name</label>
                             <button
                               type="button"
                               onClick={toggleChapterVoice}
                               className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase font-bold transition-colors ${
-                                isListeningChapter ? 'bg-red-50 text-red-600 animate-pulse' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                                isListeningChapter
+                                  ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 animate-pulse'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                               }`}
                             >
                               {isListeningChapter ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3" />}

@@ -20,7 +20,7 @@ import { NotificationService } from '../services/notificationService';
 import { RingtoneStyle } from '../types';
 import { SecurityPinSetupModal } from './SecurityPinSetupModal';
 import { SecurityPinService } from '../services/securityPinService';
-import { SUPPORTED_LANGUAGES } from '../services/languageService';
+import { LanguageSelector } from './LanguageSelector';
 
 interface SettingsViewProps {
   userProfile: UserProfile;
@@ -552,19 +552,14 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
                    <option value="Hard">Hard</option>
                  </select>
                </div>
-               <div className="space-y-2">
+               <div className="space-y-2 relative z-20">
                  <label className="text-sm font-bold text-slate-700 dark:text-slate-300">Primary Language</label>
-                 <select 
+                 <LanguageSelector
                    value={settings.learning.language}
-                   onChange={(e) => handleSettingChange('learning', 'language', e.target.value)}
-                   className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-primary-500 text-slate-800 dark:text-white"
-                 >
-                   {SUPPORTED_LANGUAGES.map((lang) => (
-                     <option key={lang.code} value={lang.name}>
-                       {lang.flag} {lang.name} ({lang.nativeName})
-                     </option>
-                   ))}
-                 </select>
+                   onChange={(val) => handleSettingChange('learning', 'language', val)}
+                   variant="settings"
+                   placeholder="Select primary language"
+                 />
                </div>
                <div className="space-y-2">
                  <label className="text-sm font-bold text-slate-700 dark:text-slate-300 flex justify-between">

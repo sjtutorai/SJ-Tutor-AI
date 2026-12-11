@@ -7,7 +7,6 @@ import {
   GraduationCap, 
   School, 
   User, 
-  Languages, 
   BookType, 
   HelpCircle, 
   BarChart, 
@@ -25,6 +24,8 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { VoiceDictationSession } from '../services/audioService';
+import { SettingsService } from '../services/settingsService';
+import { LanguageSelector } from './LanguageSelector';
 
 interface InputFormProps {
   data: StudyRequestData;
@@ -72,9 +73,9 @@ const getFileMetadata = (file: HomeworkFile) => {
   if (type.startsWith("image/")) {
     return {
       isImage: true,
-      bgColor: "bg-slate-100",
-      textColor: "text-slate-600",
-      borderColor: "border-slate-200",
+      bgColor: "bg-slate-100 dark:bg-slate-800",
+      textColor: "text-slate-600 dark:text-slate-300",
+      borderColor: "border-slate-200 dark:border-slate-700",
       icon: ImageIcon,
       label: "Image"
     };
@@ -135,10 +136,22 @@ const InputForm: React.FC<InputFormProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [settingsLanguage, setSettingsLanguage] = useState<string>(
+    () => SettingsService.getSettings().learning?.language || 'English'
+  );
   const isRewardMode = mode === AppMode.QUIZ && data.questionCount === 10 && data.difficulty === 'Hard';
   const isPremium = Boolean(userProfile?.planType && userProfile.planType !== 'Free');
   const lockBoard = !isPremium;
   const isGradeLocked = lockGradeClass ?? !isPremium;
+
+  useEffect(() => {
+    const handleSettingsSync = () => {
+      const lang = SettingsService.getSettings().learning?.language || 'English';
+      setSettingsLanguage(lang);
+    };
+    window.addEventListener('settings-changed', handleSettingsSync);
+    return () => window.removeEventListener('settings-changed', handleSettingsSync);
+  }, []);
 
   const stateRef = useRef({
     mode,
@@ -302,16 +315,16 @@ const InputForm: React.FC<InputFormProps> = ({
       transition={{ duration: 0.35, delay: staggerIdx * 0.055, ease: [0.16, 1, 0.3, 1] }}
       className="space-y-1"
     >
-      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{label}</label>
+      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{label}</label>
       <div className="relative group">
-        <Icon className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 group-focus-within:scale-110 group-hover:scale-110 group-hover:rotate-6 transition-all duration-300" />
+        <Icon className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 dark:text-slate-400 group-focus-within:text-primary-600 dark:group-focus-within:text-primary-400 group-focus-within:scale-110 group-hover:scale-110 group-hover:rotate-6 transition-all duration-300" />
         <input
           type="text"
           value={data[field] as string}
           onChange={(e) => onChange(field, e.target.value)}
           disabled={disabled}
           placeholder={placeholder}
-          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white outline-none transition-all duration-200 disabled:opacity-60 text-slate-900 text-sm"
+          className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all duration-200 disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm"
         />
       </div>
     </motion.div>
@@ -327,17 +340,17 @@ const InputForm: React.FC<InputFormProps> = ({
         className="space-y-1"
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
             <BarChart className="w-3 h-3 text-slate-400" />
             Difficulty
           </label>
           {mode === AppMode.QUIZ && activeDifficulty === 'Hard' && (
-            <span className="text-[9px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-full">
+            <span className="text-[9px] font-bold text-amber-600 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded-full">
               {isRewardMode ? 'Reward Active' : '+5 Credits'}
             </span>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 border border-slate-200/80 rounded-xl relative isolate">
+        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 rounded-xl relative isolate">
           {DIFFICULTY_OPTIONS.map((opt) => {
             const isSelected = activeDifficulty === opt.value;
             return (
@@ -347,14 +360,16 @@ const InputForm: React.FC<InputFormProps> = ({
                 disabled={disabled}
                 onClick={() => onChange('difficulty', opt.value)}
                 className={`relative z-10 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors flex flex-col items-center justify-center cursor-pointer disabled:opacity-50 ${
-                  isSelected ? 'text-primary-700' : 'text-slate-500 hover:text-slate-800'
+                  isSelected
+                    ? 'text-primary-700 dark:text-primary-300'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
                 {isSelected && (
                   <motion.div
                     layoutId={`difficulty-pill-${mode}`}
                     transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-                    className="absolute inset-0 bg-white rounded-lg shadow-xs border border-primary-200/80 -z-10"
+                    className="absolute inset-0 bg-white dark:bg-slate-900 rounded-lg shadow-xs border border-primary-200/80 dark:border-primary-700/70 -z-10"
                   />
                 )}
                 <span>{opt.label}</span>
@@ -371,10 +386,12 @@ const InputForm: React.FC<InputFormProps> = ({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-5 relative overflow-hidden"
+      className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 mb-5 relative"
     >
-      {/* Background decoration */}
-      <div className="absolute top-0 right-0 w-32 h-32 bg-primary-50 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
+      {/* Background decoration (clipped internally so dropdowns are never clipped) */}
+      <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
+        <div className="absolute top-0 right-0 w-32 h-32 bg-primary-50 dark:bg-primary-900/20 rounded-full blur-3xl -mr-16 -mt-16"></div>
+      </div>
 
       <div className="flex flex-wrap justify-between items-center gap-3 mb-4 relative z-10 perspective-1200">
         <motion.h2
@@ -382,9 +399,9 @@ const InputForm: React.FC<InputFormProps> = ({
           initial={{ opacity: 0, scale: 0.88, rotateX: 16, y: 6 }}
           animate={{ opacity: 1, scale: 1, rotateX: 0, y: 0 }}
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="text-base font-bold text-slate-800 flex items-center gap-2 preserve-3d"
+          className="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2 preserve-3d"
         >
-          <BookOpen className="w-4 h-4 text-primary-600" />
+          <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400" />
           {mode === AppMode.HOMEWORK
             ? 'Homework Checker'
             : mode === AppMode.QUIZ
@@ -393,7 +410,7 @@ const InputForm: React.FC<InputFormProps> = ({
         </motion.h2>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wide ${isRewardMode ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-amber-50 text-amber-700 border-amber-100'}`}>
+          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wide ${isRewardMode ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-100 dark:border-emerald-800/60' : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-100 dark:border-amber-800/60'}`}>
             {isRewardMode ? (
               <>
                 <Crown className="w-3 h-3 fill-emerald-500 text-emerald-500" />
@@ -413,10 +430,10 @@ const InputForm: React.FC<InputFormProps> = ({
               whileTap={{ scale: 0.95 }}
               onClick={onFillSample}
               disabled={disabled}
-              className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-100 rounded-full transition-colors disabled:opacity-50 uppercase tracking-wide cursor-pointer group"
+              className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/40 hover:bg-primary-100 dark:hover:bg-primary-900/50 border border-primary-100 dark:border-primary-800/60 rounded-full transition-colors disabled:opacity-50 uppercase tracking-wide cursor-pointer group"
               title="Fill with sample data"
             >
-              <Sparkles className="w-3 h-3 fill-primary-400 text-primary-600 group-hover:rotate-12 transition-transform duration-300" />
+              <Sparkles className="w-3 h-3 fill-primary-400 text-primary-600 dark:text-primary-400 group-hover:rotate-12 transition-transform duration-300" />
               Try Example
             </motion.button>
           )}
@@ -466,7 +483,7 @@ const InputForm: React.FC<InputFormProps> = ({
               whileHover={{ scale: 1.02, y: -2 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => fileInputRef.current?.click()}
-              className="aspect-square border-2 border-dashed border-slate-200 dark:border-slate-800 bg-slate-50 hover:bg-primary-50 dark:hover:bg-primary-950/20 hover:border-primary-300 rounded-xl flex flex-col items-center justify-center transition-colors group p-3 cursor-pointer"
+              className="aspect-square border-2 border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:bg-primary-50 dark:hover:bg-primary-950/30 hover:border-primary-300 dark:hover:border-primary-700 rounded-xl flex flex-col items-center justify-center transition-colors group p-3 cursor-pointer"
             >
               <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-full flex items-center justify-center shadow-sm mb-2 group-hover:scale-110 transition-transform">
                 <FileUp className="w-5 h-5 text-slate-400 group-hover:text-primary-500" />
@@ -499,13 +516,15 @@ const InputForm: React.FC<InputFormProps> = ({
             className="space-y-1"
           >
             <div className="flex justify-between items-center">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Question & Your Attempted Answer</label>
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Question & Your Attempted Answer</label>
               <button
                 type="button"
                 onClick={toggleVoiceInput}
                 disabled={disabled}
                 className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase font-bold transition-colors ${
-                  isListening ? 'bg-red-50 text-red-600 animate-pulse' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                  isListening
+                    ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 animate-pulse'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
                 title="Dictate your request"
               >
@@ -520,7 +539,7 @@ const InputForm: React.FC<InputFormProps> = ({
               value={data.homeworkQuery || ''}
               onChange={(e) => onChange('homeworkQuery', e.target.value)}
               placeholder={"Q: Who is the Prime Minister of India?\nA: Draupadi Murmu\n\nEnter both the question and your attempted answer (or upload a photo of your written work) so SJ Tutor AI can check if it is correct or wrong."}
-              className="w-full p-4 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all duration-300 text-slate-900 text-sm min-h-[112px] focus:min-h-[156px] resize-none"
+              className="w-full p-4 bg-slate-50 dark:bg-slate-800/90 focus:bg-white dark:focus:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm min-h-[112px] focus:min-h-[156px] resize-none"
             />
           </motion.div>
 
@@ -547,12 +566,12 @@ const InputForm: React.FC<InputFormProps> = ({
               className="space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Class / Grade</label>
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Class / Grade</label>
                 {isGradeLocked ? (
                   <button
                     type="button"
                     onClick={() => onOpenUpgrade?.()}
-                    className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                    className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Upgrade to change Class or Grade"
                   >
                     <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
@@ -560,7 +579,7 @@ const InputForm: React.FC<InputFormProps> = ({
                   </button>
                 ) : (
                   isPremium && (
-                    <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
+                    <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                       <Crown className="w-2.5 h-2.5 fill-emerald-500" /> Premium Unlocked
                     </span>
                   )
@@ -586,10 +605,10 @@ const InputForm: React.FC<InputFormProps> = ({
                   readOnly={isGradeLocked}
                   disabled={disabled}
                   placeholder="e.g. 10th Grade"
-                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 text-sm ${
+                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
                     isGradeLocked 
-                      ? 'border-amber-200/80 bg-amber-50/20 cursor-pointer select-none' 
-                      : 'border-slate-200'
+                      ? 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/20 dark:bg-amber-950/20 cursor-pointer select-none' 
+                      : 'border-slate-200 dark:border-slate-700'
                   }`}
                 />
                 {isGradeLocked && (
@@ -605,6 +624,21 @@ const InputForm: React.FC<InputFormProps> = ({
                 </p>
               )}
             </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: 4 * 0.055, ease: [0.16, 1, 0.3, 1] }}
+              className="space-y-1 relative z-20"
+            >
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Language</label>
+              <LanguageSelector
+                value={data.language || settingsLanguage}
+                onChange={(val) => onChange('language', val)}
+                disabled={disabled}
+                settingsDefaultLanguage={settingsLanguage}
+              />
+            </motion.div>
           </>
         ) : (
           <>
@@ -616,12 +650,12 @@ const InputForm: React.FC<InputFormProps> = ({
               className="space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Class / Grade</label>
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Class / Grade</label>
                 {isGradeLocked ? (
                   <button
                     type="button"
                     onClick={() => onOpenUpgrade?.()}
-                    className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                    className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Upgrade to change Class or Grade"
                   >
                     <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
@@ -629,7 +663,7 @@ const InputForm: React.FC<InputFormProps> = ({
                   </button>
                 ) : (
                   isPremium && (
-                    <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
+                    <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                       <Crown className="w-2.5 h-2.5 fill-emerald-500" /> Premium Unlocked
                     </span>
                   )
@@ -655,10 +689,10 @@ const InputForm: React.FC<InputFormProps> = ({
                   readOnly={isGradeLocked}
                   disabled={disabled}
                   placeholder="e.g. 10th Grade"
-                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 text-sm ${
+                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
                     isGradeLocked 
-                      ? 'border-amber-200/80 bg-amber-50/20 cursor-pointer select-none' 
-                      : 'border-slate-200'
+                      ? 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/20 dark:bg-amber-950/20 cursor-pointer select-none' 
+                      : 'border-slate-200 dark:border-slate-700'
                   }`}
                 />
                 {isGradeLocked && (
@@ -683,19 +717,19 @@ const InputForm: React.FC<InputFormProps> = ({
               className="space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Board</label>
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Board</label>
                 {lockBoard ? (
                   <button
                     type="button"
                     onClick={() => onOpenUpgrade?.()}
-                    className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                    className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Upgrade to change Educational Board"
                   >
                     <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
                     Upgrade to Change
                   </button>
                 ) : (
-                  <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
+                  <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                     <Crown className="w-2.5 h-2.5 fill-emerald-500" /> Premium Unlocked
                   </span>
                 )}
@@ -720,10 +754,10 @@ const InputForm: React.FC<InputFormProps> = ({
                   readOnly={lockBoard}
                   disabled={disabled}
                   placeholder="e.g. CBSE / ICSE"
-                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 text-sm ${
+                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
                     lockBoard 
-                      ? 'border-amber-200/80 bg-amber-50/20 cursor-pointer select-none' 
-                      : 'border-slate-200'
+                      ? 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/20 dark:bg-amber-950/20 cursor-pointer select-none' 
+                      : 'border-slate-200 dark:border-slate-700'
                   }`}
                 />
                 {lockBoard && (
@@ -740,7 +774,22 @@ const InputForm: React.FC<InputFormProps> = ({
               )}
             </motion.div>
 
-            {renderInput("Language", "language", Languages, "e.g. English", 4)}
+            {/* Language Selector — All World Languages with Search */}
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: 4 * 0.055, ease: [0.16, 1, 0.3, 1] }}
+              className="space-y-1 relative z-20"
+            >
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Language</label>
+              <LanguageSelector
+                value={data.language || settingsLanguage}
+                onChange={(val) => onChange('language', val)}
+                disabled={disabled}
+                settingsDefaultLanguage={settingsLanguage}
+              />
+            </motion.div>
+
             <motion.div
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
@@ -748,13 +797,15 @@ const InputForm: React.FC<InputFormProps> = ({
               className="space-y-1"
             >
               <div className="flex flex-wrap justify-between items-center gap-1.5">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Chapter Name</label>
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Chapter Name</label>
                 <button
                   type="button"
                   onClick={toggleVoiceInput}
                   disabled={disabled}
                   className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase font-bold transition-colors ${
-                    isListening ? 'bg-red-50 text-red-600 animate-pulse' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                    isListening
+                      ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 animate-pulse'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                   title="Dictate Chapter"
                 >
@@ -766,14 +817,14 @@ const InputForm: React.FC<InputFormProps> = ({
                 </button>
               </div>
               <div className="relative group">
-                <BookOpen className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 transition-colors" />
+                <BookOpen className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 dark:group-focus-within:text-primary-400 transition-colors" />
                 <input
                   type="text"
                   value={data.chapterName as string}
                   onChange={(e) => onChange('chapterName', e.target.value)}
                   disabled={disabled}
                   placeholder="e.g. The French Revolution"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 focus:bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all duration-200 disabled:opacity-60 text-slate-900 text-sm"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800/90 focus:bg-white dark:focus:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all duration-200 disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm"
                 />
               </div>
             </motion.div>
@@ -791,25 +842,25 @@ const InputForm: React.FC<InputFormProps> = ({
               className="space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">No. of Characters</label>
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">No. of Characters</label>
                 {!isPremium ? (
                   <button
                     type="button"
                     onClick={() => onOpenUpgrade?.()}
-                    className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                    className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Free accounts: Up to 10,000 characters. Upgrade for 10,000+"
                   >
                     <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500 shrink-0" />
                     Max 10,000 (Free) • 10,000+ Premium
                   </button>
                 ) : (
-                  <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
+                  <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                     <Crown className="w-2.5 h-2.5 fill-emerald-500 shrink-0" /> Up to 20,000 Chars
                   </span>
                 )}
               </div>
               <div className="relative group">
-                <FileText className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 transition-colors" />
+                <FileText className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 dark:group-focus-within:text-primary-400 transition-colors" />
                 <input
                   type="number"
                   value={data.maxCharacters || 5000}
@@ -835,7 +886,7 @@ const InputForm: React.FC<InputFormProps> = ({
                   max={isPremium ? 20000 : 10000}
                   step="500"
                   placeholder="e.g. 5000"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 focus:bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 text-sm"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800/90 focus:bg-white dark:focus:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm"
                 />
               </div>
               {!isPremium && (
@@ -849,11 +900,11 @@ const InputForm: React.FC<InputFormProps> = ({
             {renderDifficultySelector(8)}
 
             <div className="col-span-full mt-1">
-              <p className="text-[11px] text-slate-500 flex items-start gap-1.5 leading-relaxed">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 leading-relaxed">
                 <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                 <span>
-                  Tip: Customize <span className="font-bold text-primary-600">No. of Characters</span> (e.g. 5,000) and{' '}
-                  <span className="font-bold text-primary-600">Difficulty</span> for syllabus-aligned study notes!
+                  Tip: Customize <span className="font-bold text-primary-600 dark:text-primary-400">No. of Characters</span> (e.g. 5,000) and{' '}
+                  <span className="font-bold text-primary-600 dark:text-primary-400">Difficulty</span> for syllabus-aligned study notes!
                 </span>
               </p>
             </div>
@@ -870,25 +921,25 @@ const InputForm: React.FC<InputFormProps> = ({
               className="space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">No. of Questions</label>
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">No. of Questions</label>
                 {!isPremium ? (
                   <button
                     type="button"
                     onClick={() => onOpenUpgrade?.()}
-                    className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                    className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                     title="Free accounts: Up to 15 questions. Upgrade for 15+"
                   >
                     <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500 shrink-0" />
                     Max 15 (Free) • 15+ Premium
                   </button>
                 ) : (
-                  <span className="text-[9px] font-semibold text-emerald-600 flex items-center gap-1">
+                  <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                     <Crown className="w-2.5 h-2.5 fill-emerald-500 shrink-0" /> Up to 50 Questions
                   </span>
                 )}
               </div>
               <div className="relative group">
-                <HelpCircle className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 transition-colors" />
+                <HelpCircle className="absolute left-3 top-2.5 w-4 h-4 text-slate-400 group-focus-within:text-primary-600 dark:group-focus-within:text-primary-400 transition-colors" />
                 <input
                   type="number"
                   value={data.questionCount || ''}
@@ -918,7 +969,7 @@ const InputForm: React.FC<InputFormProps> = ({
                   min="1"
                   max={isPremium ? 50 : 15}
                   placeholder="e.g. 10"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 focus:bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 text-sm"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800/90 focus:bg-white dark:focus:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm"
                 />
               </div>
               {!isPremium && (
@@ -934,13 +985,13 @@ const InputForm: React.FC<InputFormProps> = ({
             {/* Helper text for the challenge */}
             {data.questionCount !== 10 || data.difficulty !== 'Hard' ? (
               <div className="col-span-full mt-1">
-                 <p className="text-[11px] text-slate-500 flex items-start gap-1.5 leading-relaxed">
+                 <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 leading-relaxed">
                    <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                    <span>
-                     Tip: Select <span className="font-bold text-primary-600">10 Questions</span> with{' '}
-                     <span className="font-bold text-primary-600">Hard</span> difficulty and score{' '}
-                     <span className="font-bold text-emerald-600">75%+</span> to earn{' '}
-                     <span className="font-bold text-emerald-600">50 Credits</span>!
+                     Tip: Select <span className="font-bold text-primary-600 dark:text-primary-400">10 Questions</span> with{' '}
+                     <span className="font-bold text-primary-600 dark:text-primary-400">Hard</span> difficulty and score{' '}
+                     <span className="font-bold text-emerald-600 dark:text-emerald-400">75%+</span> to earn{' '}
+                     <span className="font-bold text-emerald-600 dark:text-emerald-400">50 Credits</span>!
                    </span>
                  </p>
               </div>
