@@ -434,8 +434,21 @@ export class ServerGeminiKeyManager {
   }
 
   public refresh(): ServerKeySlot[] {
+    const numberedZaiEntries = Object.keys(process.env)
+      .map((name) => {
+        const match = /^ZAI_API_KEY_(\d+)$/.exec(name);
+        return match ? { name, index: parseInt(match[1], 10), key: process.env[name] } : null;
+      })
+      .filter((entry): entry is { name: string; index: number; key: string | undefined } => Boolean(entry))
+      .sort((a, b) => a.index - b.index);
+
     const zaiDefinitions: Array<{ id: string; provider: "zai"; key: string | undefined }> = [
       { id: "ZAI_API_KEY", provider: "zai", key: process.env.ZAI_API_KEY },
+      ...numberedZaiEntries.map((entry) => ({
+        id: entry.name,
+        provider: "zai" as const,
+        key: entry.key,
+      })),
     ];
 
     const geminiDefinitions: Array<{ id: string; provider: "gemini"; key: string | undefined }> = [
@@ -449,7 +462,7 @@ export class ServerGeminiKeyManager {
       { id: "VITE_GEMINI_API_KEY", provider: "gemini", key: process.env.VITE_GEMINI_API_KEY },
     ];
 
-    // Prioritize Z.ai whenever ZAI_API_KEY is configured, with Gemini as fallback
+    // Prioritize Z.ai whenever ZAI_API_KEY / ZAI_API_KEY_1..N are configured, with Gemini as fallback
     const rawDefinitions = [...zaiDefinitions, ...geminiDefinitions];
 
     const seen = new Set<string>();
@@ -478,6 +491,7 @@ export class ServerGeminiKeyManager {
     // Clear cooldown caches on explicit refresh so newly updated keys/billing work immediately
     this.pairCooldowns.clear();
     this.modelCooldowns.clear();
+    this.currentIndex = 0;
     this.slots = newSlots;
     return this.slots;
   }
@@ -487,14 +501,22 @@ export class ServerGeminiKeyManager {
   ): "INVALID_KEY" | "MODEL_NOT_FOUND" | "DAILY_QUOTA" | "RATE_LIMIT" | "HIGH_DEMAND" | "TIMEOUT" | "BAD_REQUEST" | "OTHER" {
     if (!err) return "OTHER";
     const msg = String(err?.message || err?.statusText || err || "").toLowerCase();
+    const code = String(err?.code || "").toLowerCase();
     const status = Number(err?.status || err?.statusCode || 0);
 
     if (
       status === 401 ||
       status === 403 ||
+      code === "1001" ||
+      code === "1002" ||
+      code === "1003" ||
+      code === "1004" ||
       msg.includes("permission_denied") ||
       msg.includes("api_key_invalid") ||
-      msg.includes("api key not valid")
+      msg.includes("api key not valid") ||
+      msg.includes("invalid api key") ||
+      msg.includes("incorrect api key") ||
+      msg.includes("token expired")
     ) {
       return "INVALID_KEY";
     }
@@ -505,20 +527,28 @@ export class ServerGeminiKeyManager {
       return "TIMEOUT";
     }
     if (
+      code === "1113" ||
       msg.includes("insufficient balance") ||
       msg.includes("no resource package") ||
       msg.includes("please recharge") ||
-      msg.includes("1113")
+      msg.includes("1113") ||
+      msg.includes("insufficient_quota") ||
+      msg.includes("billing") ||
+      msg.includes("credit")
     ) {
       return "DAILY_QUOTA";
     }
     if (
       status === 429 ||
+      code === "1302" ||
+      code === "1303" ||
+      code === "1305" ||
       msg.includes("429") ||
       msg.includes("resource_exhausted") ||
       msg.includes("quota") ||
       msg.includes("rate limit") ||
-      msg.includes("too many requests")
+      msg.includes("too many requests") ||
+      msg.includes("exhausted")
     ) {
       const retrySecs = extractRetryDelaySeconds(err);
       if (
@@ -566,7 +596,9 @@ export class ServerGeminiKeyManager {
   public getStatus() {
     const slots = this.getSlots();
     const now = Date.now();
-    const active = slots[this.currentIndex % (slots.length || 1)];
+    const active =
+      slots.find((s) => s.status === "ACTIVE" && s.cooldownUntil <= now) ||
+      slots[this.currentIndex % (slots.length || 1)];
 
     const activePairCooldowns: Record<string, { reason: string; remainingSec: number }> = {};
     for (const [k, v] of this.pairCooldowns.entries()) {
@@ -614,28 +646,47 @@ export class ServerGeminiKeyManager {
     const zaiModels = getConfiguredZaiModels();
     const isAudioTranscription = preferredGeminiModels.some((m) => m.includes("transcribe"));
 
-    // Preserve provider priority (Z.ai first when configured, except audio transcription prefers Gemini if present)
-    const orderedSlots = isAudioTranscription
+    // Start from currentIndex within each provider group so rotation stays on the active healthy key
+    const rotatedSlots = [
+      ...slots.slice(this.currentIndex % totalSlots),
+      ...slots.slice(0, this.currentIndex % totalSlots),
+    ];
+
+    const zaiSlots = rotatedSlots.filter((s) => s.provider === "zai");
+    const geminiSlots = rotatedSlots.filter((s) => s.provider === "gemini");
+
+    const providerGroups = isAudioTranscription
       ? [
-          ...slots.filter((s) => s.provider === "gemini"),
-          ...slots.filter((s) => s.provider === "zai"),
+          { slots: geminiSlots, models: preferredGeminiModels },
+          { slots: zaiSlots, models: zaiModels },
         ]
-      : [...slots];
+      : [
+          { slots: zaiSlots, models: zaiModels },
+          { slots: geminiSlots, models: preferredGeminiModels },
+        ];
 
     const healthy: { slot: ServerKeySlot; model: string }[] = [];
     const cooling: { slot: ServerKeySlot; model: string; until: number }[] = [];
 
-    for (const slot of orderedSlots) {
-      if (slot.status === "INVALID" && slot.cooldownUntil > now) {
-        continue;
-      }
-      const modelsForSlot = slot.provider === "zai" ? zaiModels : preferredGeminiModels;
-      for (const model of modelsForSlot) {
-        const until = this.isPairCoolingDown(slot.id, model, now);
-        if (until === 0) {
-          healthy.push({ slot, model });
-        } else {
-          cooling.push({ slot, model, until });
+    for (const group of providerGroups) {
+      if (group.slots.length === 0) continue;
+
+      // Model-outer ordering within a provider group guarantees that when key #1 is exhausted,
+      // the next attempt immediately rotates to key #2 on the primary fast model before trying fallback models.
+      for (const model of group.models) {
+        for (const slot of group.slots) {
+          if (slot.status === "INVALID" && slot.cooldownUntil > now) {
+            continue;
+          }
+          const until = Math.max(
+            slot.cooldownUntil > now ? slot.cooldownUntil : 0,
+            this.isPairCoolingDown(slot.id, model, now)
+          );
+          if (until === 0) {
+            healthy.push({ slot, model });
+          } else {
+            cooling.push({ slot, model, until });
+          }
         }
       }
     }
@@ -660,25 +711,26 @@ export class ServerGeminiKeyManager {
     slot: ServerKeySlot,
     model: string,
     err: any,
-    highDemandHitsPerModel: Map<string, number>
-  ): { skipModelNow: boolean; abortAll: boolean } {
+    highDemandHitsPerModel: Map<string, number>,
+    timeoutHitsPerModel: Map<string, number>
+  ): { skipModelNow: boolean; skipSlotNow: boolean; abortAll: boolean } {
     const now = Date.now();
     const kind = this.classifyErrorKind(err);
 
     if (kind === "INVALID_KEY") {
       slot.status = "INVALID";
       slot.cooldownUntil = now + this.INVALID_KEY_COOLDOWN_MS;
-      return { skipModelNow: false, abortAll: false };
+      return { skipModelNow: false, skipSlotNow: true, abortAll: false };
     }
 
     if (kind === "MODEL_NOT_FOUND") {
       this.modelCooldowns.set(model, now + this.DAILY_QUOTA_COOLDOWN_MS);
-      return { skipModelNow: true, abortAll: false };
+      return { skipModelNow: true, skipSlotNow: false, abortAll: false };
     }
 
     if (kind === "BAD_REQUEST") {
       // Prompt / MIME / schema issue won't be fixed by retrying another key on the same model
-      return { skipModelNow: true, abortAll: false };
+      return { skipModelNow: true, skipSlotNow: false, abortAll: false };
     }
 
     if (kind === "DAILY_QUOTA") {
@@ -686,21 +738,26 @@ export class ServerGeminiKeyManager {
       const cooldownMs = retrySecs
         ? Math.min(this.DAILY_QUOTA_COOLDOWN_MS, Math.max(this.SHORT_COOLDOWN_MS, retrySecs * 1000))
         : this.DAILY_QUOTA_COOLDOWN_MS;
+      slot.status = "COOLING_DOWN";
+      slot.cooldownUntil = Math.max(slot.cooldownUntil, now + cooldownMs);
       this.pairCooldowns.set(this.pairKey(slot.id, model), {
         until: now + cooldownMs,
         reason: "DAILY_QUOTA",
       });
       slot.highDemandCount++;
-      return { skipModelNow: false, abortAll: false };
+      // Key balance / daily quota is exhausted across all models for this key: rotate immediately to the next key
+      return { skipModelNow: false, skipSlotNow: true, abortAll: false };
     }
 
     if (kind === "RATE_LIMIT") {
+      slot.status = "COOLING_DOWN";
+      slot.cooldownUntil = Math.max(slot.cooldownUntil, now + this.SHORT_COOLDOWN_MS);
       this.pairCooldowns.set(this.pairKey(slot.id, model), {
         until: now + this.SHORT_COOLDOWN_MS,
         reason: "RATE_LIMIT",
       });
       slot.highDemandCount++;
-      return { skipModelNow: false, abortAll: false };
+      return { skipModelNow: false, skipSlotNow: true, abortAll: false };
     }
 
     if (kind === "HIGH_DEMAND") {
@@ -714,9 +771,9 @@ export class ServerGeminiKeyManager {
       // After 2 keys hit 503 on this model, cool down the model globally and switch immediately
       if (hits >= 2) {
         this.modelCooldowns.set(model, now + this.SHORT_COOLDOWN_MS);
-        return { skipModelNow: true, abortAll: false };
+        return { skipModelNow: true, skipSlotNow: false, abortAll: false };
       }
-      return { skipModelNow: false, abortAll: false };
+      return { skipModelNow: false, skipSlotNow: false, abortAll: false };
     }
 
     if (kind === "TIMEOUT") {
@@ -724,11 +781,13 @@ export class ServerGeminiKeyManager {
         until: now + this.TIMEOUT_COOLDOWN_MS,
         reason: "TIMEOUT",
       });
-      // Immediately move to fallback model on timeout instead of burning another 25s
-      return { skipModelNow: true, abortAll: false };
+      const timeoutHits = (timeoutHitsPerModel.get(model) || 0) + 1;
+      timeoutHitsPerModel.set(model, timeoutHits);
+      // Allow another key to try the model once before skipping the model globally
+      return { skipModelNow: timeoutHits >= 2, skipSlotNow: false, abortAll: false };
     }
 
-    return { skipModelNow: false, abortAll: false };
+    return { skipModelNow: false, skipSlotNow: false, abortAll: false };
   }
 
   public async executeWithRotation<T>(
@@ -753,11 +812,13 @@ export class ServerGeminiKeyManager {
     let lastErr: any = null;
     const overallDeadline = Date.now() + overallDeadlineMs;
     const skippedModels = new Set<string>();
+    const skippedSlots = new Set<string>();
     const highDemandHitsPerModel = new Map<string, number>();
+    const timeoutHitsPerModel = new Map<string, number>();
 
     for (let idx = 0; idx < candidates.length; idx++) {
       const { slot, model } = candidates[idx];
-      if (skippedModels.has(model)) continue;
+      if (skippedModels.has(model) || skippedSlots.has(slot.id)) continue;
 
       const remainingMs = overallDeadline - Date.now();
       if (idx > 0 && remainingMs < 4000) {
@@ -778,6 +839,8 @@ export class ServerGeminiKeyManager {
         slot.status = "ACTIVE";
         slot.cooldownUntil = 0;
         this.pairCooldowns.delete(this.pairKey(slot.id, model));
+        const slotIdx = this.slots.indexOf(slot);
+        if (slotIdx >= 0) this.currentIndex = slotIdx;
         return result;
       } catch (err: any) {
         lastErr = err;
@@ -786,8 +849,15 @@ export class ServerGeminiKeyManager {
           `[Server AI:${slot.provider}] Error (${elapsed}ms) on ${slot.id} (${slot.masked}) model ${model}: ${err?.message || err}`
         );
 
-        const { skipModelNow, abortAll } = this.recordAttemptFailure(slot, model, err, highDemandHitsPerModel);
+        const { skipModelNow, skipSlotNow, abortAll } = this.recordAttemptFailure(
+          slot,
+          model,
+          err,
+          highDemandHitsPerModel,
+          timeoutHitsPerModel
+        );
         if (skipModelNow) skippedModels.add(model);
+        if (skipSlotNow) skippedSlots.add(slot.id);
         if (abortAll) break;
       }
     }
@@ -828,7 +898,9 @@ export class ServerGeminiKeyManager {
     let lastErr: any = null;
     const overallDeadline = Date.now() + overallDeadlineMs;
     const skippedModels = new Set<string>();
+    const skippedSlots = new Set<string>();
     const highDemandHitsPerModel = new Map<string, number>();
+    const timeoutHitsPerModel = new Map<string, number>();
 
     for (let idx = 0; idx < candidates.length; idx++) {
       if (options?.isAborted?.()) {
@@ -836,7 +908,7 @@ export class ServerGeminiKeyManager {
       }
 
       const { slot, model } = candidates[idx];
-      if (skippedModels.has(model)) continue;
+      if (skippedModels.has(model) || skippedSlots.has(slot.id)) continue;
 
       const remainingMs = overallDeadline - Date.now();
       if (idx > 0 && remainingMs < 5000) {
@@ -869,6 +941,8 @@ export class ServerGeminiKeyManager {
         slot.status = "ACTIVE";
         slot.cooldownUntil = 0;
         this.pairCooldowns.delete(this.pairKey(slot.id, model));
+        const slotIdx = this.slots.indexOf(slot);
+        if (slotIdx >= 0) this.currentIndex = slotIdx;
         return opened;
       } catch (err: any) {
         lastErr = err;
@@ -877,8 +951,15 @@ export class ServerGeminiKeyManager {
           `[Server AI Stream:${slot.provider}] Error (${elapsed}ms) on ${slot.id} (${slot.masked}) model ${model}: ${err?.message || err}`
         );
 
-        const { skipModelNow, abortAll } = this.recordAttemptFailure(slot, model, err, highDemandHitsPerModel);
+        const { skipModelNow, skipSlotNow, abortAll } = this.recordAttemptFailure(
+          slot,
+          model,
+          err,
+          highDemandHitsPerModel,
+          timeoutHitsPerModel
+        );
         if (skipModelNow) skippedModels.add(model);
+        if (skipSlotNow) skippedSlots.add(slot.id);
         if (abortAll) break;
       }
     }

@@ -151,9 +151,15 @@ async function parseZaiError(res: Response): Promise<Error> {
     rawText = "";
   }
   let message = `Z.ai API error (HTTP ${res.status})`;
+  let apiCode: string | undefined;
   try {
     const parsed = JSON.parse(rawText);
     const errObj = parsed?.error || parsed;
+    if (errObj?.code !== undefined && errObj?.code !== null) {
+      apiCode = String(errObj.code);
+    } else if (parsed?.code !== undefined && parsed?.code !== null) {
+      apiCode = String(parsed.code);
+    }
     if (typeof errObj?.message === "string" && errObj.message.trim()) {
       message = errObj.message.trim();
     } else if (typeof parsed?.msg === "string" && parsed.msg.trim()) {
@@ -167,6 +173,7 @@ async function parseZaiError(res: Response): Promise<Error> {
   const err: any = new Error(message);
   err.status = res.status;
   err.statusCode = res.status;
+  if (apiCode) err.code = apiCode;
   return err;
 }
 

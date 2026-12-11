@@ -917,12 +917,17 @@ const App: React.FC = () => {
     // Sync browser URL to feature route
     syncBrowserUrl(newMode);
 
-    // Reset form with profile defaults
+    // Reset form with Settings defaults (falling back to profile defaults)
     const settings = SettingsService.getSettings();
+    const preferredGrade = (settings.learning.grade || "").trim();
+    const effectiveGrade =
+      preferredGrade && preferredGrade.toLowerCase() !== "none"
+        ? preferredGrade
+        : userProfile.grade || INITIAL_FORM_DATA.gradeClass;
     setFormData({
       ...INITIAL_FORM_DATA,
       language: settings.learning.language || INITIAL_FORM_DATA.language,
-      gradeClass: userProfile.grade || INITIAL_FORM_DATA.gradeClass,
+      gradeClass: effectiveGrade,
       board: userProfile.board || INITIAL_FORM_DATA.board || "",
     });
   };
@@ -1378,22 +1383,34 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Auto-fill grade from profile when switching modes
+  // Auto-fill grade & language from Settings (fallback to profile) when switching modes or updating Settings
   useEffect(() => {
-    if (
-      mode === AppMode.SUMMARY ||
-      mode === AppMode.QUIZ ||
-      mode === AppMode.HOMEWORK
-    ) {
+    const syncFormFromSettings = () => {
+      const latest = SettingsService.getSettings();
+      const rawSettingsGrade = (latest.learning?.grade || "").trim();
+      const effectiveGrade =
+        rawSettingsGrade && rawSettingsGrade.toLowerCase() !== "none"
+          ? rawSettingsGrade
+          : (userProfile.grade || "").trim();
+      const effectiveLanguage = (latest.learning?.language || userProfile.language || "").trim();
+
       if (
-        userProfile.grade &&
-        (!formData.gradeClass ||
-          formData.gradeClass === INITIAL_FORM_DATA.gradeClass)
+        mode === AppMode.SUMMARY ||
+        mode === AppMode.QUIZ ||
+        mode === AppMode.HOMEWORK
       ) {
-        setFormData((prev) => ({ ...prev, gradeClass: userProfile.grade }));
+        setFormData((prev) => ({
+          ...prev,
+          ...(effectiveGrade ? { gradeClass: effectiveGrade } : {}),
+          ...(effectiveLanguage ? { language: effectiveLanguage } : {}),
+        }));
       }
-    }
-  }, [mode, userProfile.grade]);
+    };
+
+    syncFormFromSettings();
+    window.addEventListener("settings-changed", syncFormFromSettings);
+    return () => window.removeEventListener("settings-changed", syncFormFromSettings);
+  }, [mode, userProfile.grade, userProfile.language]);
 
   // Passwordless Email Verification & Sign-In Link Processor (no window.prompt)
   const finalizeEmailLinkAuth = async (emailOverride?: string, href?: string) => {
@@ -1594,7 +1611,7 @@ const App: React.FC = () => {
               // Ensure upgraded membership or Google 1-Year Free Achiever Plan is persisted at most once per UID
               if (
                 !membershipPersistedUidRef.current.has(targetUid) &&
-                auth.currentUser?.uid === targetUid
+                (!auth.currentUser || auth.currentUser.uid === targetUid)
               ) {
                 if (membership && (fsData.planType !== membership.planType || (fsData.credits ?? 0) < membership.credits)) {
                   membershipPersistedUidRef.current.add(targetUid);
@@ -1624,26 +1641,40 @@ const App: React.FC = () => {
 
               try {
                 localStorage.setItem(`profile_${targetUid}`, JSON.stringify(fullProfile));
+                const savedAuthRaw = localStorage.getItem("sjtutor_authenticated_user");
+                if (savedAuthRaw) {
+                  const savedAuth = JSON.parse(savedAuthRaw);
+                  if (savedAuth && (savedAuth.uid === targetUid || savedAuth.sjTutorId === targetUid)) {
+                    const updatedAuth = { ...savedAuth, ...fullProfile };
+                    localStorage.setItem("sjtutor_authenticated_user", JSON.stringify(updatedAuth));
+                    localStorage.setItem("sjtutor_active_user", JSON.stringify(updatedAuth));
+                  }
+                }
               } catch (err) {
                 console.debug("Snapshot cache save notice:", err);
               }
 
               // Hydrate cross-device userSettings + grade + language from Firestore without write-back loops
+              const remoteLearningGrade =
+                fsData.userSettings?.learning?.grade || fullProfile.grade || "";
+              const remoteLearningLanguage =
+                fsData.userSettings?.learning?.language || fullProfile.language || "";
+
               const remoteSettingsPayload = fsData.userSettings && typeof fsData.userSettings === "object"
                 ? {
                     ...fsData.userSettings,
                     learning: {
                       ...(fsData.userSettings.learning || {}),
-                      ...(fullProfile.grade ? { grade: fullProfile.grade } : {}),
-                      ...(fullProfile.language ? { language: fullProfile.language } : {}),
+                      ...(remoteLearningGrade ? { grade: remoteLearningGrade } : {}),
+                      ...(remoteLearningLanguage ? { language: remoteLearningLanguage } : {}),
                     },
                   }
-                : (fullProfile.grade || fullProfile.language)
+                : (remoteLearningGrade || remoteLearningLanguage)
                 ? {
                     learning: {
                       ...SettingsService.getSettings().learning,
-                      ...(fullProfile.grade ? { grade: fullProfile.grade } : {}),
-                      ...(fullProfile.language ? { language: fullProfile.language } : {}),
+                      ...(remoteLearningGrade ? { grade: remoteLearningGrade } : {}),
+                      ...(remoteLearningLanguage ? { language: remoteLearningLanguage } : {}),
                     },
                   }
                 : null;
@@ -1656,11 +1687,11 @@ const App: React.FC = () => {
                 }
               }
 
-              if (fullProfile.language || fullProfile.grade) {
+              if (remoteLearningLanguage || remoteLearningGrade) {
                 setFormData((prev) => ({
                   ...prev,
-                  language: fullProfile.language || prev.language,
-                  gradeClass: fullProfile.grade || prev.gradeClass,
+                  language: remoteLearningLanguage || prev.language,
+                  gradeClass: remoteLearningGrade || prev.gradeClass,
                 }));
               }
             }
@@ -1745,19 +1776,35 @@ const App: React.FC = () => {
               hasCompletedOnboarding: isRegisteredInDb ? true : userProf.hasCompletedOnboarding,
             } as any);
 
+            const resolvedProfGrade = userProf.userSettings?.learning?.grade || userProf.grade;
+            const resolvedProfLang = userProf.userSettings?.learning?.language || userProf.language;
+
             if (userProf.userSettings && typeof userProf.userSettings === 'object') {
-              SettingsService.updateSettings(userProf.userSettings);
-            }
-            if (userProf.language) {
+              const mergedSettingsPayload = {
+                ...userProf.userSettings,
+                learning: {
+                  ...(userProf.userSettings.learning || {}),
+                  ...(resolvedProfGrade ? { grade: resolvedProfGrade } : {}),
+                  ...(resolvedProfLang ? { language: resolvedProfLang } : {}),
+                },
+              };
+              lastRemoteSettingsSigRef.current = JSON.stringify(mergedSettingsPayload);
+              SettingsService.updateSettings(mergedSettingsPayload);
+            } else if (resolvedProfLang || resolvedProfGrade) {
               SettingsService.updateSettings({
                 learning: {
                   ...SettingsService.getSettings().learning,
-                  language: userProf.language,
+                  ...(resolvedProfLang ? { language: resolvedProfLang } : {}),
+                  ...(resolvedProfGrade ? { grade: resolvedProfGrade } : {}),
                 }
               });
+            }
+
+            if (resolvedProfLang || resolvedProfGrade) {
               setFormData((prev) => ({
                 ...prev,
-                language: userProf.language || prev.language,
+                language: resolvedProfLang || prev.language,
+                gradeClass: resolvedProfGrade || prev.gradeClass,
               }));
             }
 
@@ -2105,31 +2152,53 @@ const App: React.FC = () => {
     let unsubHistory: (() => void) | null = null;
 
     loadAndSyncHistory().then(() => {
-      if (!active || !user || auth.currentUser?.uid !== user.uid) return;
+      if (
+        !active ||
+        !user ||
+        !user.uid ||
+        user.uid === "guest" ||
+        (auth.currentUser && auth.currentUser.uid !== user.uid)
+      ) {
+        return;
+      }
+
+      const applyHistorySnapshot = (snapshot: any) => {
+        if (!active) return;
+        const deletedIds = getDeletedHistoryIds(user.uid);
+        const liveItems: HistoryItem[] = [];
+        snapshot.forEach((docSnap: any) => {
+          const item = docSnap.data() as HistoryItem;
+          if (item?.id && !deletedIds.has(item.id)) {
+            liveItems.push(item);
+          }
+        });
+        liveItems.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        setHistory(liveItems);
+        safeLocalStorageSet(`history_${user.uid}`, JSON.stringify(liveItems));
+        setHistoryLoadedUid(user.uid);
+      };
+
       try {
+        const historyColRef = collection(db, "users", user.uid, "history");
         const historyQuery = query(
-          collection(db, "users", user.uid, "history"),
+          historyColRef,
           orderBy("timestamp", "desc"),
           limit(50)
         );
         unsubHistory = onSnapshot(
           historyQuery,
-          (snapshot) => {
-            if (!active) return;
-            const deletedIds = getDeletedHistoryIds(user.uid);
-            const liveItems: HistoryItem[] = [];
-            snapshot.forEach((docSnap) => {
-              const item = docSnap.data() as HistoryItem;
-              if (item?.id && !deletedIds.has(item.id)) {
-                liveItems.push(item);
-              }
-            });
-            setHistory(liveItems);
-            safeLocalStorageSet(`history_${user.uid}`, JSON.stringify(liveItems));
-            setHistoryLoadedUid(user.uid);
-          },
+          applyHistorySnapshot,
           (err) => {
-            console.debug("Real-time history sync notice:", err?.message || err);
+            console.warn("Ordered history snapshot fallback:", err?.message || err);
+            try {
+              unsubHistory = onSnapshot(
+                historyColRef,
+                applyHistorySnapshot,
+                (fallbackErr) => console.debug("Real-time history sync notice:", fallbackErr?.message || fallbackErr)
+              );
+            } catch {
+              // ignore
+            }
           }
         );
       } catch (err) {
@@ -2156,25 +2225,58 @@ const App: React.FC = () => {
     newProfile: UserProfile,
     redirectDashboard = false,
   ) => {
+    if (newProfile.userSettings && typeof newProfile.userSettings === "object") {
+      SettingsService.updateSettings(newProfile.userSettings);
+    } else if (newProfile.grade || newProfile.language) {
+      SettingsService.updateSettings({
+        learning: {
+          ...SettingsService.getSettings().learning,
+          ...(newProfile.grade ? { grade: newProfile.grade } : {}),
+          ...(newProfile.language ? { language: newProfile.language } : {}),
+        },
+      });
+    }
+
+    const latestSettings = SettingsService.getSettings();
+    const effectiveGrade =
+      newProfile.userSettings?.learning?.grade ||
+      newProfile.grade ||
+      latestSettings.learning.grade ||
+      userProfile.grade;
+    const effectiveLanguage =
+      newProfile.userSettings?.learning?.language ||
+      newProfile.language ||
+      latestSettings.learning.language ||
+      userProfile.language;
+
     const fullSaved: UserProfile = {
       ...initialProfileState,
       ...userProfile,
       ...newProfile,
+      ...(effectiveGrade ? { grade: effectiveGrade } : {}),
+      ...(effectiveLanguage ? { language: effectiveLanguage } : {}),
+      userSettings: latestSettings,
       isRegisteredInFirestore: true,
       hasCompletedOnboarding: true,
     };
     setUserProfile(fullSaved);
-    if (newProfile.grade) {
-      SettingsService.updateSettings({
-        learning: {
-          ...SettingsService.getSettings().learning,
-          grade: newProfile.grade
-        }
-      });
-    }
+
     const targetUid = user?.uid || newProfile.uid || newProfile.sjTutorId;
     if (targetUid) {
-      localStorage.setItem(`profile_${targetUid}`, JSON.stringify(fullSaved));
+      try {
+        localStorage.setItem(`profile_${targetUid}`, JSON.stringify(fullSaved));
+        const savedAuthRaw = localStorage.getItem("sjtutor_authenticated_user");
+        if (savedAuthRaw) {
+          const savedAuth = JSON.parse(savedAuthRaw);
+          if (savedAuth && (savedAuth.uid === targetUid || savedAuth.sjTutorId === targetUid)) {
+            const updatedAuth = { ...savedAuth, ...fullSaved };
+            localStorage.setItem("sjtutor_authenticated_user", JSON.stringify(updatedAuth));
+            localStorage.setItem("sjtutor_active_user", JSON.stringify(updatedAuth));
+          }
+        }
+      } catch (storageErr) {
+        console.warn("Could not update local session cache on profile save:", storageErr);
+      }
       await saveProfileToFirestore(targetUid, fullSaved);
     }
     
@@ -2340,7 +2442,11 @@ const App: React.FC = () => {
   const handleFillSample = () => {
     const settings = SettingsService.getSettings();
     const subject = (settings.learning?.preferredSubject || "Science").trim();
-    const grade = (settings.learning?.grade || userProfile.grade || "10th Grade").trim();
+    const rawSettingsGrade = (settings.learning?.grade || "").trim();
+    const grade =
+      rawSettingsGrade && rawSettingsGrade.toLowerCase() !== "none"
+        ? rawSettingsGrade
+        : (userProfile.grade || "10th Grade").trim();
     const language = (settings.learning?.language || userProfile.language || "English").trim();
     const board = (userProfile.board || "CBSE").trim();
 
@@ -3365,12 +3471,15 @@ const App: React.FC = () => {
                   setCurrentHistoryId(null);
                   setError(null);
                   const settings = SettingsService.getSettings();
+                  const preferredGrade = (settings.learning.grade || "").trim();
                   setFormData({
                     ...INITIAL_FORM_DATA,
                     language:
                       settings.learning.language || INITIAL_FORM_DATA.language,
                     gradeClass:
-                      userProfile.grade || INITIAL_FORM_DATA.gradeClass,
+                      (preferredGrade && preferredGrade.toLowerCase() !== "none"
+                        ? preferredGrade
+                        : userProfile.grade) || INITIAL_FORM_DATA.gradeClass,
                   });
                   setMode(dashboardView as AppMode);
                   setDashboardView("OVERVIEW");
@@ -4679,11 +4788,15 @@ const App: React.FC = () => {
                 setCurrentHistoryId(null);
                 setError(null);
                 const settings = SettingsService.getSettings();
+                const preferredGrade = (settings.learning.grade || "").trim();
                 setFormData({
                   ...INITIAL_FORM_DATA,
                   language:
                     settings.learning.language || INITIAL_FORM_DATA.language,
-                  gradeClass: userProfile.grade || INITIAL_FORM_DATA.gradeClass,
+                  gradeClass:
+                    (preferredGrade && preferredGrade.toLowerCase() !== "none"
+                      ? preferredGrade
+                      : userProfile.grade) || INITIAL_FORM_DATA.gradeClass,
                 });
                 if (window.innerWidth < 1024) setIsSidebarOpen(false);
               }

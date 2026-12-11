@@ -392,7 +392,7 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               updatedAt: Date.now(),
             };
 
-            if (auth.currentUser?.uid === currentUser.uid) {
+            if (!auth.currentUser || auth.currentUser.uid === currentUser.uid) {
               await setDoc(streakDocRef, newStreakDoc, { merge: true });
             }
             setStreak(newStreakDoc);

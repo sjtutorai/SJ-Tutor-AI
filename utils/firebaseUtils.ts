@@ -529,7 +529,8 @@ export const saveNotesToFirestore = async (uid: string, notes: any[]) => {
   if (!uid || uid === "guest") return false;
   try {
     const docRef = doc(db, "users", uid, "notes", "all_notes");
-    await setDoc(docRef, { notes }, { merge: true });
+    const cleanNotes = sanitizeForFirestore(notes || []);
+    await setDoc(docRef, { notes: cleanNotes, updatedAt: Date.now() }, { merge: true });
     return true;
   } catch (error: any) {
     console.error("Error saving notes to Firestore:", error);
@@ -557,7 +558,8 @@ export const saveNoteFoldersToFirestore = async (uid: string, folders: any[]) =>
   if (!uid || uid === "guest") return false;
   try {
     const docRef = doc(db, "users", uid, "notes", "folders");
-    await setDoc(docRef, { folders }, { merge: true });
+    const cleanFolders = sanitizeForFirestore(folders || []);
+    await setDoc(docRef, { folders: cleanFolders, updatedAt: Date.now() }, { merge: true });
     return true;
   } catch (error: any) {
     console.error("Error saving note folders to Firestore:", error);
@@ -585,7 +587,8 @@ export const saveRemindersToFirestore = async (uid: string, reminders: any[]) =>
   if (!uid || uid === "guest") return false;
   try {
     const docRef = doc(db, "users", uid, "notes", "schedules");
-    await setDoc(docRef, { reminders, updatedAt: Date.now() }, { merge: true });
+    const cleanReminders = sanitizeForFirestore(reminders || []);
+    await setDoc(docRef, { reminders: cleanReminders, updatedAt: Date.now() }, { merge: true });
     return true;
   } catch (error: any) {
     console.error("Error saving reminders to Firestore:", error);

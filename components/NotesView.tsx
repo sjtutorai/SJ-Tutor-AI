@@ -304,7 +304,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
     if (sig === lastSyncedNotesSigRef.current) return;
 
     const timer = setTimeout(() => {
-      if (auth.currentUser?.uid !== userId) return;
+      if (auth.currentUser && auth.currentUser.uid !== userId) return;
       lastSyncedNotesSigRef.current = sig;
       saveNotesToFirestore(userId, notes);
     }, 1200);
@@ -323,7 +323,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
     if (sig === lastSyncedRemindersSigRef.current) return;
 
     const timer = setTimeout(() => {
-      if (auth.currentUser?.uid !== userId) return;
+      if (auth.currentUser && auth.currentUser.uid !== userId) return;
       lastSyncedRemindersSigRef.current = sig;
       saveRemindersToFirestore(userId, reminders);
     }, 1200);
@@ -342,7 +342,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
     if (sig === lastSyncedFoldersSigRef.current) return;
 
     const timer = setTimeout(() => {
-      if (auth.currentUser?.uid !== userId) return;
+      if (auth.currentUser && auth.currentUser.uid !== userId) return;
       lastSyncedFoldersSigRef.current = sig;
       saveNoteFoldersToFirestore(userId, foldersList);
     }, 1200);
@@ -536,7 +536,11 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
   const handleFillSample = () => {
     const settings = SettingsService.getSettings();
-    const settingsGrade = (settings.learning?.grade || userProfile?.grade || '10th Grade').trim();
+    const rawSettingsGrade = (settings.learning?.grade || '').trim();
+    const settingsGrade =
+      rawSettingsGrade && rawSettingsGrade.toLowerCase() !== 'none'
+        ? rawSettingsGrade
+        : (userProfile?.grade || '10th Grade').trim();
     const settingsSubject = (settings.learning?.preferredSubject || 'Science').trim();
     const settingsLanguage = (settings.learning?.language || userProfile?.language || 'English').trim();
     const settingsDifficulty = settings.learning?.difficulty || 'Medium';

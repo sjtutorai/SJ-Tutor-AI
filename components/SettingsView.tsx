@@ -198,17 +198,30 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
   const [helpTab, setHelpTab] = useState<'FAQ' | 'TERMS'>('FAQ');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
 
-  // Synchronize settings grade with userProfile grade
+  const learningSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (learningSyncTimerRef.current) {
+        clearTimeout(learningSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Seed settings grade from userProfile.grade only when Settings has no grade yet
   useEffect(() => {
     if (userProfile.grade) {
       setSettings(prev => {
-        if (prev.learning.grade !== userProfile.grade) {
+        const storedGrade = (SettingsService.getSettings().learning.grade || '').trim();
+        if (!storedGrade && !prev.learning.grade) {
+          const nextLearning = {
+            ...prev.learning,
+            grade: userProfile.grade
+          };
+          SettingsService.updateSettings({ learning: nextLearning });
           return {
             ...prev,
-            learning: {
-              ...prev.learning,
-              grade: userProfile.grade
-            }
+            learning: nextLearning
           };
         }
         return prev;
@@ -224,7 +237,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
         ...latest,
         learning: {
           ...latest.learning,
-          grade: latest.learning.grade || userProfile.grade || prev.learning.grade,
+          grade: latest.learning.grade || prev.learning.grade || userProfile.grade,
         },
         privacy: prev.privacy,
       }));
@@ -257,17 +270,44 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
       return;
     }
 
-    setSettings(prev => ({
-      ...prev,
-      [category]: {
+    setSettings(prev => {
+      const nextCategory = {
         ...prev[category],
         [field]: value
+      };
+      const nextSettings = {
+        ...prev,
+        [category]: nextCategory
+      };
+
+      if (category === 'learning' || category === 'aiTutor') {
+        SettingsService.updateSettings({ [category]: nextCategory });
+        if (onUpdateProfile) {
+          if (learningSyncTimerRef.current) {
+            clearTimeout(learningSyncTimerRef.current);
+          }
+          learningSyncTimerRef.current = setTimeout(() => {
+            const latest = SettingsService.getSettings();
+            onUpdateProfile({
+              ...userProfile,
+              grade: latest.learning.grade || userProfile.grade,
+              language: latest.learning.language || userProfile.language,
+              userSettings: latest,
+            });
+          }, 900);
+        }
       }
-    }));
+
+      return nextSettings;
+    });
     setHasChanges(true);
   };
 
   const saveSettings = () => {
+    if (learningSyncTimerRef.current) {
+      clearTimeout(learningSyncTimerRef.current);
+      learningSyncTimerRef.current = null;
+    }
     SettingsService.saveSettings(settings);
     const sanitizedSettings = SettingsService.getSettings();
     setHasChanges(false);

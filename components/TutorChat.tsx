@@ -326,6 +326,13 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     onBackToDashboard,
   } = props;
 
+  const [settingsVersion, setSettingsVersion] = useState(0);
+  useEffect(() => {
+    const onSettingsChanged = () => setSettingsVersion((v) => v + 1);
+    window.addEventListener('settings-changed', onSettingsChanged);
+    return () => window.removeEventListener('settings-changed', onSettingsChanged);
+  }, []);
+
   const { subject, grade, sampleQuestions } = useMemo(() => {
     const settings = SettingsService.getSettings();
     const sub = settings.learning.preferredSubject || 'Science';
@@ -335,7 +342,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       grade: grd,
       sampleQuestions: getDynamicSampleQuestions(sub, grd),
     };
-  }, []);
+  }, [settingsVersion]);
 
   // Deduplicate recent sessions to guarantee unique React keys in sidebar history
   const uniqueRecentSessions = useMemo(() => {

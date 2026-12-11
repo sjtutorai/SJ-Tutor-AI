@@ -218,7 +218,7 @@ export class DeviceService {
 
     this.heartbeatInterval = setInterval(async () => {
       try {
-        if (!auth.currentUser || auth.currentUser.uid !== userId) {
+        if (!userId || (auth.currentUser && auth.currentUser.uid !== userId)) {
           this.stopHeartbeat();
           return;
         }
