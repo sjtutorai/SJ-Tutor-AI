@@ -28,9 +28,11 @@ import {
 import {
   buildMissionsForStudent,
   COSMETIC_CATALOG,
+  getClassAdaptiveProfile,
   getLocalDateKey,
   getLocalWeekKey,
 } from '../shared/gamificationConfig';
+import { SettingsService } from '../services/settingsService';
 import { safeLocalStorageSet } from '../utils/storageGuard';
 
 interface DashboardGamificationHubProps {
@@ -44,16 +46,51 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   onNavigateMode,
   onQuickSubjectStudy,
 }) => {
-  const { profile, levelInfo, adaptiveProfile, config, isLoading, recordLearningEvent } = useGamification();
+  const { profile, levelInfo, adaptiveProfile: contextAdaptiveProfile, config, isLoading, recordLearningEvent } = useGamification();
   const [missionTab, setMissionTab] = useState<'daily' | 'weekly'>('daily');
   const [aiRecs, setAiRecs] = useState<AdaptiveRecommendationItem[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
   const [recsError, setRecsError] = useState<string | null>(null);
+  const [settingsTick, setSettingsTick] = useState(0);
+
+  useEffect(() => {
+    const onSettingsChanged = () => setSettingsTick((t) => t + 1);
+    window.addEventListener('settings-changed', onSettingsChanged);
+    return () => window.removeEventListener('settings-changed', onSettingsChanged);
+  }, []);
+
+  const effectiveGrade = useMemo(() => {
+    void settingsTick;
+    const settingsGrade = (SettingsService.getSettings().learning.grade || '').trim();
+    const profileSettingsGrade = (userProfile.userSettings?.learning?.grade || '').trim();
+    const profileGrade = (userProfile.grade || '').trim();
+    const valid = (val: string) => (val && val.toLowerCase() !== 'none' ? val : '');
+    return (
+      valid(settingsGrade) ||
+      valid(profileSettingsGrade) ||
+      valid(profileGrade) ||
+      String(profile?.classNumber || contextAdaptiveProfile.classNumber || '10')
+    );
+  }, [settingsTick, userProfile.userSettings?.learning?.grade, userProfile.grade, profile?.classNumber, contextAdaptiveProfile.classNumber]);
+
+  const effectiveBoard = useMemo(
+    () => (userProfile.board || profile?.board || 'CBSE').trim() || 'CBSE',
+    [userProfile.board, profile?.board]
+  );
+
+  const adaptiveProfile = useMemo(
+    () => getClassAdaptiveProfile(effectiveGrade, effectiveBoard),
+    [effectiveGrade, effectiveBoard]
+  );
 
   const todayKey = getLocalDateKey();
   const weekKey = getLocalWeekKey();
   const taskOwnerKey = profile?.uid || userProfile.uid || 'guest';
   const aiTasksStorageKey = `sjtutor_ai_daily_tasks_${taskOwnerKey}_${adaptiveProfile.classNumber}_${todayKey}`;
+  const syncedCompletedIds = useMemo(
+    () => new Set<string>(profile?.completedAiTasks?.[todayKey] || []),
+    [profile?.completedAiTasks, todayKey]
+  );
 
   const [aiDailyTasks, setAiDailyTasks] = useState<AIDailyTaskItem[]>(() => {
     try {
@@ -69,6 +106,26 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   });
   const [loadingAiTasks, setLoadingAiTasks] = useState(false);
   const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+
+  // Sync cross-device completed AI Daily Tasks from Firestore into local display state
+  useEffect(() => {
+    if (syncedCompletedIds.size === 0) return;
+    setAiDailyTasks((prev) => {
+      let changed = false;
+      const next = prev.map((t) => {
+        if (!t.completed && syncedCompletedIds.has(t.id)) {
+          changed = true;
+          return { ...t, completed: true };
+        }
+        return t;
+      });
+      if (changed) {
+        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(next));
+      }
+      return changed ? next : prev;
+    });
+  }, [syncedCompletedIds, aiTasksStorageKey]);
 
   // Hydrate or generate today's AI Daily Tasks automatically so Study Missions is always rich and actionable
   useEffect(() => {
@@ -78,7 +135,12 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setAiDailyTasks(parsed);
+          setAiDailyTasks(
+            parsed.map((t: AIDailyTaskItem) => ({
+              ...t,
+              completed: Boolean(t.completed || syncedCompletedIds.has(t.id)),
+            }))
+          );
           return;
         }
       }
@@ -91,15 +153,19 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
       try {
         const subjects = Object.keys(profile?.subjectStats || {});
         const { tasks } = await fetchAiDailyTasks({
-          grade: userProfile.grade || String(adaptiveProfile.classNumber),
+          grade: effectiveGrade,
           classNumber: adaptiveProfile.classNumber,
-          board: userProfile.board || profile?.board || 'CBSE',
+          board: effectiveBoard,
           subjects: subjects.length > 0 ? subjects : adaptiveProfile.recommendedSubjects.slice(0, 3),
           dateKey: todayKey,
         });
         if (!cancelled && tasks.length > 0) {
-          setAiDailyTasks(tasks);
-          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(tasks));
+          const merged = tasks.map((t) => ({
+            ...t,
+            completed: Boolean(t.completed || syncedCompletedIds.has(t.id)),
+          }));
+          setAiDailyTasks(merged);
+          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(merged));
         }
       } catch {
         // Fallback curriculum-aligned AI tasks if network is offline
@@ -155,16 +221,16 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     return () => {
       cancelled = true;
     };
-  }, [aiTasksStorageKey, adaptiveProfile, config.studyGoalCoins, config.studyGoalXp, profile?.board, profile?.subjectStats, todayKey, userProfile.board, userProfile.grade]);
+  }, [aiTasksStorageKey, adaptiveProfile, config.studyGoalCoins, config.studyGoalXp, effectiveBoard, effectiveGrade, profile?.subjectStats, syncedCompletedIds, todayKey]);
 
   const handleRefreshAiDailyTasks = async () => {
     setLoadingAiTasks(true);
     try {
       const subjects = Object.keys(profile?.subjectStats || {});
       const { tasks } = await fetchAiDailyTasks({
-        grade: userProfile.grade || String(adaptiveProfile.classNumber),
+        grade: effectiveGrade,
         classNumber: adaptiveProfile.classNumber,
-        board: userProfile.board || profile?.board || 'CBSE',
+        board: effectiveBoard,
         subjects: subjects.length > 0 ? subjects : adaptiveProfile.recommendedSubjects.slice(0, 3),
         dateKey: `${todayKey}_${Date.now().toString(36).slice(-3)}`,
       });
@@ -182,8 +248,9 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   const handleCompleteAiDailyTask = async (task: AIDailyTaskItem) => {
     if (task.completed || claimingTaskId) return;
     setClaimingTaskId(task.id);
+    setClaimError(null);
     try {
-      await recordLearningEvent({
+      const res = await recordLearningEvent({
         activityType: 'study_goal',
         idempotencyKey: `ai_daily_task_${taskOwnerKey}_${todayKey}_${task.id}`,
         goalId: task.id,
@@ -191,11 +258,15 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
         subject: task.subject,
         chapter: task.chapter,
       });
-      const updated = aiDailyTasks.map((t) =>
-        t.id === task.id ? { ...t, completed: true } : t
-      );
-      setAiDailyTasks(updated);
-      safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(updated));
+      if (res && (res.success || res.duplicate)) {
+        const updated = aiDailyTasks.map((t) =>
+          t.id === task.id ? { ...t, completed: true } : t
+        );
+        setAiDailyTasks(updated);
+        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(updated));
+      } else {
+        setClaimError('Could not save XP right now. Please sign in or try again.');
+      }
     } finally {
       setClaimingTaskId(null);
     }
@@ -221,9 +292,12 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   );
 
   const missions = useMemo(() => {
-    const source = profile?.missions && profile.missions.length > 0 ? profile.missions : fallbackMissions;
+    const profileMissions = profile?.missions || [];
+    const hasMatchingClass =
+      profileMissions.length > 0 && profileMissions[0]?.classNumber === adaptiveProfile.classNumber;
+    const source = hasMatchingClass ? profileMissions : fallbackMissions;
     return source.filter((m) => m.period === missionTab);
-  }, [profile?.missions, fallbackMissions, missionTab]);
+  }, [profile?.missions, fallbackMissions, adaptiveProfile.classNumber, missionTab]);
 
   const completedAiTasksCount = aiDailyTasks.filter((t) => t.completed).length;
   const completedMissionCount = missions.filter((m) => m.completed).length;
@@ -507,6 +581,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                         Earn XP &amp; Points
                       </span>
                     </div>
+                    {claimError && (
+                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
+                        {claimError}
+                      </p>
+                    )}
                     {aiDailyTasks.map((task) => {
                       const isClaiming = claimingTaskId === task.id;
                       return (

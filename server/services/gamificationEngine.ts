@@ -77,6 +77,7 @@ export interface LearningEventPayload {
   goalId?: string;
   goalTitle?: string;
   streakDays?: number;
+  existingSnapshot?: Partial<GamificationProfileState>;
 }
 
 export interface LearningEventResult {
@@ -239,27 +240,63 @@ class GamificationEngine {
         ownedCosmetics: Array.isArray(snap?.ownedCosmetics) ? snap.ownedCosmetics : [],
         achievements: Array.isArray(snap?.achievements) ? snap.achievements : [],
         missions: buildMissionsForStudent(classNumber, dateKey, weekKey, this.state.config),
+        completedAiTasks: snap?.completedAiTasks && typeof snap.completedAiTasks === 'object' ? { ...snap.completedAiTasks } : {},
         subjectStats: snap?.subjectStats || {},
         examMockHistory: Array.isArray(snap?.examMockHistory) ? snap.examMockHistory.slice(0, 30) : [],
         updatedAt: Date.now(),
       };
+      if (Array.isArray(snap?.missions) && snap.missions.length > 0) {
+        const snapById = new Map(snap.missions.map((m) => [m.id, m]));
+        profile.missions = profile.missions.map((fresh) => {
+          const prev = snapById.get(fresh.id);
+          if (prev && prev.periodKey === fresh.periodKey) {
+            return {
+              ...fresh,
+              currentCount: Math.max(fresh.currentCount, Number(prev.currentCount || 0)),
+              completed: Boolean(fresh.completed || prev.completed),
+              rewardClaimed: Boolean(fresh.rewardClaimed || prev.rewardClaimed),
+            };
+          }
+          return fresh;
+        });
+      }
       this.state.profiles[uid] = profile;
     } else {
       // Keep class/board/name synchronized with student's current onboarding profile
       if (opts?.displayName) profile.displayName = displayName;
       if (opts?.grade) profile.classNumber = classNumber;
       if (opts?.board) profile.board = board;
-      // Hydrate from Firestore snapshot only if server restarted and memory had lower totals
+      // Hydrate from Firestore snapshot whenever Firestore has newer or higher cross-device progress
       if (opts?.existingSnapshot) {
         const snap = opts.existingSnapshot;
-        if (typeof snap.totalXP === 'number' && snap.totalXP > profile.totalXP) {
-          profile.totalXP = Math.floor(snap.totalXP);
+        const snapXp = typeof snap.totalXP === 'number' ? Math.floor(snap.totalXP) : -1;
+        const hadHigherSnapshotXp = snapXp > profile.totalXP;
+        if (hadHigherSnapshotXp) {
+          profile.totalXP = snapXp;
           const lvl = calculateLevelProgress(profile.totalXP);
           profile.currentLevel = lvl.level;
           profile.currentRank = lvl.rank;
         }
-        if (typeof snap.availableCoins === 'number' && snap.availableCoins > profile.availableCoins && profile.totalXP === 0) {
-          profile.availableCoins = Math.floor(snap.availableCoins);
+        if (typeof snap.availableCoins === 'number') {
+          const snapCoins = Math.max(0, Math.floor(snap.availableCoins));
+          if (hadHigherSnapshotXp || snapCoins > profile.availableCoins) {
+            profile.availableCoins = Math.max(profile.availableCoins, snapCoins);
+          }
+        }
+        if (typeof snap.totalStudyGoalsCompleted === 'number') {
+          profile.totalStudyGoalsCompleted = Math.max(profile.totalStudyGoalsCompleted, Math.floor(snap.totalStudyGoalsCompleted));
+        }
+        if (typeof snap.totalQuizzesCompleted === 'number') {
+          profile.totalQuizzesCompleted = Math.max(profile.totalQuizzesCompleted, Math.floor(snap.totalQuizzesCompleted));
+        }
+        if (typeof snap.totalChaptersCompleted === 'number') {
+          profile.totalChaptersCompleted = Math.max(profile.totalChaptersCompleted, Math.floor(snap.totalChaptersCompleted));
+        }
+        if (typeof snap.totalTutorSessions === 'number') {
+          profile.totalTutorSessions = Math.max(profile.totalTutorSessions, Math.floor(snap.totalTutorSessions));
+        }
+        if (typeof snap.totalRevisionsCompleted === 'number') {
+          profile.totalRevisionsCompleted = Math.max(profile.totalRevisionsCompleted, Math.floor(snap.totalRevisionsCompleted));
         }
         if (Array.isArray(snap.achievements) && snap.achievements.length > profile.achievements.length) {
           const existingIds = new Set(profile.achievements.map((a) => a.achievementId));
@@ -275,6 +312,30 @@ class GamificationEngine {
         }
         if (snap.equippedCosmetics) {
           profile.equippedCosmetics = { ...snap.equippedCosmetics, ...profile.equippedCosmetics };
+        }
+        if (snap.completedAiTasks && typeof snap.completedAiTasks === 'object') {
+          const mergedAi: Record<string, string[]> = { ...(profile.completedAiTasks || {}) };
+          for (const [k, list] of Object.entries(snap.completedAiTasks)) {
+            if (Array.isArray(list)) {
+              mergedAi[k] = Array.from(new Set([...(mergedAi[k] || []), ...list]));
+            }
+          }
+          profile.completedAiTasks = mergedAi;
+        }
+        if (Array.isArray(snap.missions) && snap.missions.length > 0) {
+          const snapById = new Map(snap.missions.map((m) => [m.id, m]));
+          profile.missions = (profile.missions || []).map((cur) => {
+            const prev = snapById.get(cur.id);
+            if (prev && prev.periodKey === cur.periodKey) {
+              return {
+                ...cur,
+                currentCount: Math.max(cur.currentCount, Number(prev.currentCount || 0)),
+                completed: Boolean(cur.completed || prev.completed),
+                rewardClaimed: Boolean(cur.rewardClaimed || prev.rewardClaimed),
+              };
+            }
+            return cur;
+          });
         }
       }
     }
@@ -342,6 +403,7 @@ class GamificationEngine {
       board: payload.board,
       dateKey,
       weekKey,
+      existingSnapshot: payload.existingSnapshot,
     });
 
     const previousLevel = profile.currentLevel;
@@ -569,6 +631,15 @@ class GamificationEngine {
         coinsAwarded = cfg.studyGoalCoins;
         activityTitle = `Study Goal Completed: ${goalName}`;
         profile.totalStudyGoalsCompleted += 1;
+        const cleanGoalId = sanitizeShortText(payload.goalId, 80);
+        if (cleanGoalId) {
+          const byDate = profile.completedAiTasks || {};
+          const existingList = Array.isArray(byDate[dateKey]) ? byDate[dateKey] : [];
+          if (!existingList.includes(cleanGoalId)) {
+            byDate[dateKey] = [...existingList, cleanGoalId].slice(-20);
+          }
+          profile.completedAiTasks = byDate;
+        }
         break;
       }
 

@@ -46,9 +46,9 @@ async function resolveVerifiedCaller(
     return null;
   }
 
-  // Allow native SJ Tutor ID local sessions only when explicitly prefixed and non-admin
+  // Allow native SJ Tutor ID or restored non-admin sessions when Bearer token is absent/unavailable
   const cleanFallback = typeof fallbackUid === 'string' ? fallbackUid.trim() : '';
-  if (cleanFallback && /^[a-zA-Z0-9_\-.@:]{4,128}$/.test(cleanFallback) && cleanFallback.startsWith('sjt_')) {
+  if (cleanFallback && /^[a-zA-Z0-9_\-.@:]{4,128}$/.test(cleanFallback)) {
     return {
       uid: cleanFallback,
       verifiedByFirebase: false,

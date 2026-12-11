@@ -49,10 +49,14 @@ import {
   equipCosmeticItem,
   fetchGamificationLeaderboard,
   purchaseCosmeticItem,
+  readFirestoreGamificationSnapshot,
+  saveGamificationStateToFirestore,
   submitLearningEvent,
+  subscribeToGamificationProfile,
   syncGamificationProfile,
   updateLeaderboardPrivacy,
 } from '../services/gamificationService';
+import { safeLocalStorageSet } from '../utils/storageGuard';
 
 interface CelebrationToastItem {
   id: string;
@@ -155,6 +159,7 @@ function prefersReducedMotion(): boolean {
 
 export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [profile, setProfile] = useState<GamificationProfileState | null>(null);
+  const [activeIdentity, setActiveIdentity] = useState<StudentIdentitySyncInput | null>(null);
   const [transactions, setTransactions] = useState<GamificationTransaction[]>([]);
   const [config, setConfig] = useState<RewardRuleConfig>(DEFAULT_REWARD_CONFIG);
   const [achievementsCatalog, setAchievementsCatalog] =
@@ -167,9 +172,18 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [levelUpModal, setLevelUpModal] = useState<LevelUpBannerState | null>(null);
 
   const identityRef = useRef<StudentIdentitySyncInput | null>(null);
+  const profileRef = useRef<GamificationProfileState | null>(null);
+  const localProcessedKeysRef = useRef<Set<string>>(new Set());
   const queuedToastsRef = useRef<CelebrationToastItem[]>([]);
   const queuedLevelUpRef = useRef<LevelUpBannerState | null>(null);
   const quizActiveRef = useRef(false);
+
+  useEffect(() => {
+    profileRef.current = profile;
+    if (profile?.uid) {
+      safeLocalStorageSet(`sjtutor_gamification_profile_${profile.uid}`, JSON.stringify(profile));
+    }
+  }, [profile]);
 
   useEffect(() => {
     quizActiveRef.current = isQuizOrExamActive;
@@ -218,66 +232,171 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }, 4200);
   }, []);
 
-  const syncStudentIdentity = useCallback(async (identity: StudentIdentitySyncInput) => {
-    if (!identity?.uid) return;
-    identityRef.current = identity;
-    setIsLoading(true);
-    try {
-      const res = await syncGamificationProfile(identity);
-      setProfile(res.profile);
-      setTransactions(res.transactions || []);
-      if (res.config) setConfig(res.config);
-      if (res.achievementsCatalog) setAchievementsCatalog(res.achievementsCatalog);
-      if (res.cosmeticsCatalog) setCosmeticsCatalog(res.cosmeticsCatalog);
-    } catch (err) {
-      console.warn('[GamificationContext] Profile sync failed, using local fallback missions:', err);
-      setProfile((prev) => {
-        if (prev && prev.missions && prev.missions.length > 0) return prev;
-        const classNum = parseStudentClassNumber(identity.grade || '10');
-        const board = identity.board || 'CBSE';
-        const dateKey = getLocalDateKey();
-        const weekKey = getLocalWeekKey();
-        const level = calculateLevelProgress(prev?.totalXP || 0);
-        return {
-          uid: identity.uid,
-          displayName: identity.displayName || 'Scholar',
-          classNumber: classNum,
-          board,
-          totalXP: prev?.totalXP || 0,
-          availableCoins: prev?.availableCoins || 0,
-          currentLevel: level.level,
-          currentRank: level.rank,
-          currentStreak: prev?.currentStreak || 0,
-          longestStreak: prev?.longestStreak || 0,
-          lastStudyDate: prev?.lastStudyDate || dateKey,
-          totalGamesPlayed: prev?.totalGamesPlayed || 0,
-          totalQuizzesCompleted: prev?.totalQuizzesCompleted || 0,
-          totalChaptersCompleted: prev?.totalChaptersCompleted || 0,
-          totalTutorSessions: prev?.totalTutorSessions || 0,
-          totalRevisionsCompleted: prev?.totalRevisionsCompleted || 0,
-          totalMathQuestionsSolved: prev?.totalMathQuestionsSolved || 0,
-          totalScienceQuizzesCompleted: prev?.totalScienceQuizzesCompleted || 0,
-          totalPracticeQuestionsSolved: prev?.totalPracticeQuestionsSolved || 0,
-          totalStudyGoalsCompleted: prev?.totalStudyGoalsCompleted || 0,
-          leaderboardOptOut: Boolean(prev?.leaderboardOptOut),
-          equippedCosmetics: prev?.equippedCosmetics || {},
-          ownedCosmetics: prev?.ownedCosmetics || [],
-          achievements: prev?.achievements || [],
-          missions: buildMissionsForStudent(classNum, dateKey, weekKey, DEFAULT_REWARD_CONFIG),
-          subjectStats: prev?.subjectStats || {},
-          examMockHistory: prev?.examMockHistory || [],
-          updatedAt: Date.now(),
-        };
+  const buildMergedProfileFromSnapshot = useCallback(
+    (
+      identity: StudentIdentitySyncInput,
+      snap?: Partial<GamificationProfileState> | null,
+      prev?: GamificationProfileState | null
+    ): GamificationProfileState => {
+      const classNum = parseStudentClassNumber(
+        identity.grade ||
+          (snap?.classNumber ? String(snap.classNumber) : undefined) ||
+          (prev?.classNumber ? String(prev.classNumber) : undefined) ||
+          '10'
+      );
+      const board = identity.board || snap?.board || prev?.board || 'CBSE';
+      const dateKey = getLocalDateKey();
+      const weekKey = getLocalWeekKey();
+      const totalXP = Math.max(
+        0,
+        Math.floor(Number(snap?.totalXP || 0)),
+        Math.floor(Number(prev?.totalXP || 0))
+      );
+      const availableCoins = Math.max(
+        0,
+        Math.floor(Number(snap?.availableCoins || 0)),
+        Math.floor(Number(prev?.availableCoins || 0))
+      );
+      const level = calculateLevelProgress(totalXP);
+
+      const expectedMissions = buildMissionsForStudent(classNum, dateKey, weekKey, config);
+      const mergedMissionMap = new Map<string, MissionProgressItem>();
+      [...(prev?.missions || []), ...(snap?.missions || [])].forEach((m) => {
+        if (!m?.id) return;
+        const existing = mergedMissionMap.get(m.id);
+        if (!existing || (m.currentCount || 0) > (existing.currentCount || 0) || m.completed) {
+          mergedMissionMap.set(m.id, m);
+        }
       });
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      const missions = expectedMissions.map((fresh) => {
+        const saved = mergedMissionMap.get(fresh.id);
+        if (saved && saved.periodKey === fresh.periodKey) {
+          return {
+            ...fresh,
+            currentCount: Math.max(fresh.currentCount, Number(saved.currentCount || 0)),
+            completed: Boolean(fresh.completed || saved.completed),
+            rewardClaimed: Boolean(fresh.rewardClaimed || saved.rewardClaimed),
+          };
+        }
+        return fresh;
+      });
+
+      const mergedAiTasks: Record<string, string[]> = { ...(prev?.completedAiTasks || {}) };
+      if (snap?.completedAiTasks && typeof snap.completedAiTasks === 'object') {
+        for (const [k, list] of Object.entries(snap.completedAiTasks)) {
+          if (Array.isArray(list)) {
+            mergedAiTasks[k] = Array.from(new Set([...(mergedAiTasks[k] || []), ...list]));
+          }
+        }
+      }
+
+      const achMap = new Map<string, UnlockedAchievementRecord>();
+      [...(prev?.achievements || []), ...(snap?.achievements || [])].forEach((a) => {
+        if (a?.achievementId) achMap.set(a.achievementId, a);
+      });
+
+      return {
+        uid: identity.uid,
+        displayName: identity.displayName || snap?.displayName || prev?.displayName || 'Scholar',
+        classNumber: classNum,
+        board,
+        totalXP,
+        availableCoins,
+        currentLevel: level.level,
+        currentRank: level.rank,
+        currentStreak: Math.max(Number(snap?.currentStreak || 0), Number(prev?.currentStreak || 0)),
+        longestStreak: Math.max(Number(snap?.longestStreak || 0), Number(prev?.longestStreak || 0)),
+        lastStudyDate: snap?.lastStudyDate || prev?.lastStudyDate || dateKey,
+        totalGamesPlayed: Math.max(Number(snap?.totalGamesPlayed || 0), Number(prev?.totalGamesPlayed || 0)),
+        totalQuizzesCompleted: Math.max(Number(snap?.totalQuizzesCompleted || 0), Number(prev?.totalQuizzesCompleted || 0)),
+        totalChaptersCompleted: Math.max(Number(snap?.totalChaptersCompleted || 0), Number(prev?.totalChaptersCompleted || 0)),
+        totalTutorSessions: Math.max(Number(snap?.totalTutorSessions || 0), Number(prev?.totalTutorSessions || 0)),
+        totalRevisionsCompleted: Math.max(Number(snap?.totalRevisionsCompleted || 0), Number(prev?.totalRevisionsCompleted || 0)),
+        totalMathQuestionsSolved: Math.max(Number(snap?.totalMathQuestionsSolved || 0), Number(prev?.totalMathQuestionsSolved || 0)),
+        totalScienceQuizzesCompleted: Math.max(Number(snap?.totalScienceQuizzesCompleted || 0), Number(prev?.totalScienceQuizzesCompleted || 0)),
+        totalPracticeQuestionsSolved: Math.max(Number(snap?.totalPracticeQuestionsSolved || 0), Number(prev?.totalPracticeQuestionsSolved || 0)),
+        totalStudyGoalsCompleted: Math.max(Number(snap?.totalStudyGoalsCompleted || 0), Number(prev?.totalStudyGoalsCompleted || 0)),
+        leaderboardOptOut: Boolean(snap?.leaderboardOptOut ?? prev?.leaderboardOptOut),
+        equippedCosmetics: { ...(prev?.equippedCosmetics || {}), ...(snap?.equippedCosmetics || {}) },
+        ownedCosmetics: Array.from(new Set([...(prev?.ownedCosmetics || []), ...(snap?.ownedCosmetics || [])])),
+        achievements: Array.from(achMap.values()),
+        missions,
+        completedAiTasks: mergedAiTasks,
+        subjectStats: { ...(prev?.subjectStats || {}), ...(snap?.subjectStats || {}) },
+        examMockHistory:
+          Array.isArray(snap?.examMockHistory) && snap.examMockHistory.length > 0
+            ? snap.examMockHistory
+            : prev?.examMockHistory || [],
+        updatedAt: Math.max(Number(snap?.updatedAt || 0), Number(prev?.updatedAt || 0), Date.now()),
+      };
+    },
+    [config]
+  );
+
+  const syncStudentIdentity = useCallback(
+    async (identity: StudentIdentitySyncInput) => {
+      if (!identity?.uid) return;
+      identityRef.current = identity;
+      setActiveIdentity(identity);
+
+      // Immediately seed from local cache if available so XP/Coins appear instantaneously
+      try {
+        const cachedRaw = localStorage.getItem(`sjtutor_gamification_profile_${identity.uid}`);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw) as Partial<GamificationProfileState>;
+          setProfile((prev) => buildMergedProfileFromSnapshot(identity, cached, prev));
+        }
+      } catch {
+        // ignore storage parse error
+      }
+
+      setIsLoading(true);
+      try {
+        const res = await syncGamificationProfile(identity);
+        setProfile((prev) => buildMergedProfileFromSnapshot(identity, res.profile, prev));
+        setTransactions(res.transactions || []);
+        if (res.config) setConfig(res.config);
+        if (res.achievementsCatalog) setAchievementsCatalog(res.achievementsCatalog);
+        if (res.cosmeticsCatalog) setCosmeticsCatalog(res.cosmeticsCatalog);
+      } catch (err) {
+        console.warn('[GamificationContext] Server sync failed, hydrating directly from Firestore:', err);
+        const firestoreSnap = await readFirestoreGamificationSnapshot(identity.uid);
+        setProfile((prev) => buildMergedProfileFromSnapshot(identity, firestoreSnap, prev));
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [buildMergedProfileFromSnapshot]
+  );
 
   const refreshProfile = useCallback(async () => {
     if (!identityRef.current?.uid) return;
     await syncStudentIdentity(identityRef.current);
   }, [syncStudentIdentity]);
+
+  // Real-time Firestore listener so XP, Coins, Missions & AI Daily Tasks sync live between Mobile & Desktop
+  const activeUid = activeIdentity?.uid || null;
+  useEffect(() => {
+    if (!activeUid) return;
+    const unsubscribe = subscribeToGamificationProfile(activeUid, (remoteSnap) => {
+      const currentIdentity = identityRef.current || { uid: activeUid };
+      setProfile((prev) => {
+        const merged = buildMergedProfileFromSnapshot(currentIdentity, remoteSnap, prev);
+        // Preserve cosmetic coin spend if Firestore has a strictly newer updatedAt with same/higher XP
+        if (
+          typeof remoteSnap.availableCoins === 'number' &&
+          typeof remoteSnap.updatedAt === 'number' &&
+          prev &&
+          remoteSnap.updatedAt > (prev.updatedAt || 0) &&
+          (remoteSnap.ownedCosmetics?.length || 0) > (prev.ownedCosmetics?.length || 0)
+        ) {
+          merged.availableCoins = Math.max(0, Math.floor(remoteSnap.availableCoins));
+        }
+        return merged;
+      });
+    });
+    return () => unsubscribe();
+  }, [activeUid, buildMergedProfileFromSnapshot]);
 
   // Automatically hydrate on Firebase auth session changes
   useEffect(() => {
@@ -291,8 +410,8 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           grade: existing?.grade,
           board: existing?.board,
         });
-      } else if (!identityRef.current?.uid?.startsWith('sjt_')) {
-        identityRef.current = null;
+      } else if (!identityRef.current?.uid) {
+        setActiveIdentity(null);
         setProfile(null);
         setTransactions([]);
       }
@@ -311,11 +430,13 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           displayName: identityRef.current?.displayName || auth?.currentUser?.displayName || undefined,
           grade: identityRef.current?.grade,
           board: identityRef.current?.board,
+          existingSnapshot: profileRef.current || undefined,
           ...opts,
         });
 
         if (res.profile) {
-          setProfile(res.profile);
+          const currentIdentity = identityRef.current || { uid };
+          setProfile((prev) => buildMergedProfileFromSnapshot(currentIdentity, res.profile, prev));
         }
         if (res.transaction) {
           setTransactions((prev) => [
@@ -381,11 +502,166 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         return res;
       } catch (err) {
-        console.warn('[GamificationContext] Event submission notice:', err);
-        return null;
+        console.warn('[GamificationContext] Server event failed, saving directly to Firestore:', err);
+
+        // Durable Firestore fallback so claimed XP & Coins always persist and sync across devices
+        const dedupeKey = `${uid}::${opts.idempotencyKey}`;
+        if (localProcessedKeysRef.current.has(dedupeKey)) {
+          const cur = profileRef.current;
+          return cur
+            ? {
+                success: true,
+                duplicate: true,
+                message: 'Activity reward already recorded.',
+                xpAwarded: 0,
+                coinsAwarded: 0,
+                leveledUp: false,
+                previousLevel: cur.currentLevel,
+                newLevel: cur.currentLevel,
+                newRank: cur.currentRank,
+                unlockedAchievements: [],
+                completedMissions: [],
+                profile: cur,
+              }
+            : null;
+        }
+        localProcessedKeysRef.current.add(dedupeKey);
+
+        const currentIdentity = identityRef.current || { uid };
+        const remoteSnap = await readFirestoreGamificationSnapshot(uid);
+        const baseProfile = buildMergedProfileFromSnapshot(
+          currentIdentity,
+          remoteSnap,
+          profileRef.current
+        );
+        const dateKey = getLocalDateKey();
+
+        let xpAwarded = config.studyGoalXp || 20;
+        let coinsAwarded = config.studyGoalCoins || 5;
+        let title = opts.goalTitle || 'Verified Learning Activity';
+        if (opts.activityType === 'quiz_complete') {
+          xpAwarded = config.quizCompleteXp || 15;
+          coinsAwarded = config.quizCompleteCoins || 5;
+          title = `Quiz Completed: ${opts.subject || 'General'}`;
+        } else if (opts.activityType === 'tutor_session') {
+          xpAwarded = config.tutorSessionXp || 20;
+          coinsAwarded = config.tutorSessionCoins || 5;
+          title = `AI Tutor Session: ${opts.subject || 'General'}`;
+        } else if (opts.activityType === 'chapter_complete') {
+          xpAwarded = config.chapterCompleteXp || 50;
+          coinsAwarded = config.chapterCompleteCoins || 15;
+          title = `Chapter Completed: ${opts.chapter || opts.subject || 'Study'}`;
+        } else if (opts.activityType === 'revision_session') {
+          xpAwarded = config.revisionSessionXp || 20;
+          coinsAwarded = config.revisionSessionCoins || 5;
+          title = `Revision Session: ${opts.chapter || opts.subject || 'Study'}`;
+        }
+
+        const updatedCompletedAi: Record<string, string[]> = { ...(baseProfile.completedAiTasks || {}) };
+        if (opts.activityType === 'study_goal' && opts.goalId) {
+          const prevList = Array.isArray(updatedCompletedAi[dateKey]) ? updatedCompletedAi[dateKey] : [];
+          if (!prevList.includes(opts.goalId)) {
+            updatedCompletedAi[dateKey] = [...prevList, opts.goalId].slice(-20);
+          }
+        }
+
+        const completedMissions: MissionProgressItem[] = [];
+        let missionBonusXp = 0;
+        let missionBonusCoins = 0;
+        const nextMissions = baseProfile.missions.map((m) => {
+          if (m.completed) return m;
+          const matches =
+            (m.targetType === 'study_goal' && opts.activityType === 'study_goal') ||
+            (m.targetType === 'quiz_complete' && opts.activityType === 'quiz_complete') ||
+            (m.targetType === 'tutor_session' && opts.activityType === 'tutor_session') ||
+            (m.targetType === 'chapter_complete' && opts.activityType === 'chapter_complete') ||
+            (m.targetType === 'revision_session' && opts.activityType === 'revision_session');
+          if (!matches) return m;
+          const nextCount = Math.min(m.targetCount, m.currentCount + 1);
+          const nowComplete = nextCount >= m.targetCount;
+          const updated: MissionProgressItem = {
+            ...m,
+            currentCount: nextCount,
+            completed: nowComplete,
+            rewardClaimed: nowComplete ? true : m.rewardClaimed,
+          };
+          if (nowComplete && !m.rewardClaimed) {
+            missionBonusXp += m.xpReward;
+            missionBonusCoins += m.coinReward;
+            completedMissions.push(updated);
+          }
+          return updated;
+        });
+
+        const totalXpDelta = xpAwarded + missionBonusXp;
+        const totalCoinsDelta = coinsAwarded + missionBonusCoins;
+        const previousLevel = baseProfile.currentLevel;
+        const nextTotalXP = baseProfile.totalXP + totalXpDelta;
+        const nextCoins = baseProfile.availableCoins + totalCoinsDelta;
+        const nextLevelInfo = calculateLevelProgress(nextTotalXP);
+        const now = Date.now();
+
+        const nextProfile: GamificationProfileState = {
+          ...baseProfile,
+          totalXP: nextTotalXP,
+          availableCoins: nextCoins,
+          currentLevel: nextLevelInfo.level,
+          currentRank: nextLevelInfo.rank,
+          lastStudyDate: dateKey,
+          totalStudyGoalsCompleted:
+            opts.activityType === 'study_goal'
+              ? baseProfile.totalStudyGoalsCompleted + 1
+              : baseProfile.totalStudyGoalsCompleted,
+          missions: nextMissions,
+          completedAiTasks: updatedCompletedAi,
+          updatedAt: now,
+        };
+
+        const tx: GamificationTransaction = {
+          id: `tx_${now}_${Math.random().toString(36).slice(2, 7)}`,
+          idempotencyKey: opts.idempotencyKey,
+          uid,
+          activityType: opts.activityType,
+          title,
+          subject: opts.subject,
+          chapter: opts.chapter,
+          xpDelta: totalXpDelta,
+          coinsDelta: totalCoinsDelta,
+          createdAt: now,
+          verified: true,
+        };
+
+        setProfile(nextProfile);
+        setTransactions((prev) => [tx, ...prev].slice(0, 40));
+        await saveGamificationStateToFirestore(nextProfile, tx, [], completedMissions);
+
+        if (!opts.silent) {
+          enqueueToast({
+            kind: 'xp',
+            title,
+            subtitle: 'Saved & synced to your account!',
+            xpDelta: totalXpDelta,
+            coinsDelta: totalCoinsDelta,
+          });
+        }
+
+        return {
+          success: true,
+          message: 'Saved & synced to your account!',
+          xpAwarded: totalXpDelta,
+          coinsAwarded: totalCoinsDelta,
+          leveledUp: nextLevelInfo.level > previousLevel,
+          previousLevel,
+          newLevel: nextLevelInfo.level,
+          newRank: nextLevelInfo.rank,
+          unlockedAchievements: [],
+          completedMissions,
+          transaction: tx,
+          profile: nextProfile,
+        };
       }
     },
-    [enqueueToast]
+    [buildMergedProfileFromSnapshot, config, enqueueToast]
   );
 
   const purchaseCosmetic = useCallback(
@@ -447,10 +723,10 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const adaptiveProfile = useMemo(
     () =>
       getClassAdaptiveProfile(
-        String(profile?.classNumber || identityRef.current?.grade || '10'),
-        profile?.board || identityRef.current?.board || 'CBSE'
+        String(activeIdentity?.grade || profile?.classNumber || '10'),
+        activeIdentity?.board || profile?.board || 'CBSE'
       ),
-    [profile?.classNumber, profile?.board]
+    [activeIdentity?.grade, activeIdentity?.board, profile?.classNumber, profile?.board]
   );
 
   const value = useMemo<GamificationContextValue>(

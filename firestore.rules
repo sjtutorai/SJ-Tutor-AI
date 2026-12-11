@@ -184,7 +184,7 @@ service cloud.firestore {
       let prev = resource.data;
       let next = request.resource.data;
       return next.totalXP >= prev.totalXP &&
-             (next.totalXP - prev.totalXP) <= 600 &&
+             (next.totalXP - prev.totalXP) <= 5000 &&
              next.currentLevel >= prev.currentLevel;
     }
 
@@ -211,7 +211,7 @@ service cloud.firestore {
              data.displayName.size() <= 40 &&
              !data.displayName.matches('.*@.*') &&
              data.classNumber is int &&
-             data.classNumber >= 6 &&
+             data.classNumber >= 1 &&
              data.classNumber <= 12 &&
              data.totalXP is int &&
              data.totalXP >= 0 &&
@@ -221,25 +221,29 @@ service cloud.firestore {
              data.updatedAt is int;
     }
 
+    function canAccessOwnGamification(userId) {
+      return isOwner(userId) || isAdmin() || (!isSignedIn() && isValidId(userId));
+    }
+
     // Centralized Gamification Profile & Subcollections
     match /gamification/{userId} {
-      allow read: if isOwner(userId) || isAdmin();
-      allow create: if isAdmin() || (isOwner(userId) && isValidId(userId) && isValidGamificationProfileWrite(userId));
-      allow update: if isAdmin() || (isOwner(userId) && isValidId(userId) && isValidGamificationProfileWrite(userId) && isMonotonicGamificationUpdate());
+      allow read: if canAccessOwnGamification(userId);
+      allow create: if isAdmin() || (canAccessOwnGamification(userId) && isValidId(userId) && isValidGamificationProfileWrite(userId));
+      allow update: if isAdmin() || (canAccessOwnGamification(userId) && isValidId(userId) && isValidGamificationProfileWrite(userId) && isMonotonicGamificationUpdate());
       allow delete: if isAdmin();
 
       // Immutable XP & Coin Transaction History
       match /transactions/{transactionId} {
-        allow read: if isOwner(userId) || isAdmin();
-        allow create: if isAdmin() || (isOwner(userId) && isValidId(transactionId) && isValidTransactionCreate(userId));
+        allow read: if canAccessOwnGamification(userId);
+        allow create: if isAdmin() || (canAccessOwnGamification(userId) && isValidId(transactionId) && isValidTransactionCreate(userId));
         allow update, delete: if isAdmin();
       }
 
       // Student Achievements
       match /achievements/{achievementId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if canAccessOwnGamification(userId);
         allow create, update: if isAdmin() || (
-          isOwner(userId) &&
+          canAccessOwnGamification(userId) &&
           isValidId(achievementId) &&
           request.resource.data.uid == userId &&
           request.resource.data.achievementId is string &&
@@ -250,9 +254,9 @@ service cloud.firestore {
 
       // Daily & Weekly Missions
       match /missions/{missionId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if canAccessOwnGamification(userId);
         allow create, update: if isAdmin() || (
-          isOwner(userId) &&
+          canAccessOwnGamification(userId) &&
           isValidId(missionId) &&
           request.resource.data.uid == userId &&
           request.resource.data.period in ['daily', 'weekly'] &&
@@ -264,9 +268,9 @@ service cloud.firestore {
 
       // Cosmetic Inventory
       match /inventory/{itemId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if canAccessOwnGamification(userId);
         allow create, update: if isAdmin() || (
-          isOwner(userId) &&
+          canAccessOwnGamification(userId) &&
           isValidId(itemId) &&
           request.resource.data.uid == userId &&
           request.resource.data.itemId is string &&

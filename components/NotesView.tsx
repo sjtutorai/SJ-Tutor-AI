@@ -294,6 +294,38 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   const [revisionChecklist, setRevisionChecklist] = useState<Record<string, boolean[]>>({});
   const [claimedNoteRevisions, setClaimedNoteRevisions] = useState<Record<string, boolean>>({});
 
+  // Cleanup any active voice dictation resources on unmount
+  useEffect(() => {
+    return () => {
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try { mediaRecorderRef.current.stop(); } catch { /* ignore */ }
+      }
+      if (audioStreamRef.current) {
+        audioStreamRef.current.getTracks().forEach(t => t.stop());
+      }
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop(); } catch { /* ignore */ }
+      }
+      if (chapterVoiceSessionRef.current) {
+        try { void chapterVoiceSessionRef.current.stop(); } catch { /* ignore */ }
+      }
+    };
+  }, []);
+
+  const persistNotesNow = (nextNotes: NoteItem[]) => {
+    const key = userId || 'guest';
+    const sig = JSON.stringify(nextNotes);
+    safeLocalStorageSet(`notes_${key}`, sig);
+    if (userId && userId !== 'guest' && (!auth.currentUser || auth.currentUser.uid === userId)) {
+      lastSyncedNotesSigRef.current = sig;
+      void saveNotesToFirestore(userId, nextNotes);
+    }
+  };
+
   // Save notes changes (debounced + signature guarded so incoming snapshots never write back)
   useEffect(() => {
     const key = userId || 'guest';
@@ -308,7 +340,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
       if (auth.currentUser && auth.currentUser.uid !== userId) return;
       lastSyncedNotesSigRef.current = sig;
       saveNotesToFirestore(userId, notes);
-    }, 1200);
+    }, 500);
 
     return () => clearTimeout(timer);
   }, [notes, userId]);
@@ -511,27 +543,50 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
       tags: [],
       folder: assignedFolder
     };
-    setNotes([newNote, ...notes]);
+    const nextNotes = [newNote, ...notes];
+    setNotes(nextNotes);
+    persistNotesNow(nextNotes);
     setEditingNote(newNote);
+    setMobileEditorTab('write');
     setViewMode('EDITOR');
+  };
+
+  const handleCloseEditor = () => {
+    if (editingNote?.id) {
+      const nextNotes = notes.map(n => n.id === editingNote.id ? { ...n, ...editingNote } as NoteItem : n);
+      setNotes(nextNotes);
+      persistNotesNow(nextNotes);
+    }
+    setEditorFolderDropdownOpen(false);
+    setViewMode('LIST');
+    setEditingNote(null);
   };
 
   const handleSaveNote = () => {
     if (!editingNote?.id) return;
-    setNotes(prev => prev.map(n => n.id === editingNote.id ? { ...n, ...editingNote } as NoteItem : n));
+    const nextNotes = notes.map(n => n.id === editingNote.id ? { ...n, ...editingNote } as NoteItem : n);
+    setNotes(nextNotes);
+    persistNotesNow(nextNotes);
     setJustSavedNote(true);
     triggerToast('Note Saved! 💾', `"${editingNote.title || 'Untitled'}" saved successfully.`, 'Important Alerts');
     setTimeout(() => {
       setJustSavedNote(false);
+      setEditorFolderDropdownOpen(false);
       setViewMode('LIST');
       setEditingNote(null);
-    }, 520);
+    }, 450);
   };
 
   const handleDeleteNote = (noteId: string) => {
     const noteToDelete = notes.find(n => n.id === noteId);
-    setNotes(prev => prev.filter(n => n.id !== noteId));
+    const nextNotes = notes.filter(n => n.id !== noteId);
+    setNotes(nextNotes);
+    persistNotesNow(nextNotes);
     setEditingNote(null);
+    setEditorFolderDropdownOpen(false);
+    if (viewMode === 'EDITOR') {
+      setViewMode('LIST');
+    }
     triggerToast('Note Deleted 🗑️', `"${noteToDelete?.title || 'Note'}" has been deleted.`, 'Important Alerts');
   };
 
@@ -664,7 +719,11 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
     setIsGeneratingNotes(true);
     try {
-      const classGrade = isPremium ? classGradeInput : (userProfile?.grade || classGradeInput);
+      const liveSettings = SettingsService.getSettings();
+      const settingsGrade = (liveSettings.learning?.grade || '').trim();
+      const classGrade = isPremium
+        ? (classGradeInput || settingsGrade || userProfile?.grade || '10th Grade')
+        : (settingsGrade || userProfile?.grade || classGradeInput || '10th Grade');
       const board = isPremium ? boardInput : (userProfile?.board || boardInput);
 
       const content = await GeminiService.generateAiNotes({
@@ -696,7 +755,9 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
         const updatedNotes = [newNote, ...notes];
         setNotes(updatedNotes);
+        persistNotesNow(updatedNotes);
         setEditingNote(newNote);
+        setMobileEditorTab('preview');
         setViewMode('EDITOR');
         triggerToast('Notes Generated! ✨', `Syllabus-aligned notes for "${chapterNameInput}" added to "${assignedFolder}".`, 'Important Alerts');
         setChapterNameInput('');
@@ -828,9 +889,9 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 max-w-6xl mx-auto w-full min-w-0">
+    <div className="space-y-4 sm:space-y-6 max-w-6xl mx-auto w-full min-w-0 overflow-x-clip">
       {/* Navigation Tabs — Native Mobile Segmented Control, Spacious Desktop Bar */}
-      <div className="grid grid-cols-3 p-1 sm:p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs relative gap-1">
+      <div className="grid grid-cols-3 p-1 sm:p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs relative gap-1 w-full min-w-0">
         {[
           { id: 'NOTES', label: 'Study Notes & Folders', shortLabel: 'Notes', icon: StickyNote },
           { id: 'REMINDERS', label: 'Study Tasks', shortLabel: 'Tasks', icon: Bell },
@@ -842,7 +903,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
             <button 
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`relative min-h-[44px] px-2 sm:px-3 py-2.5 sm:py-3 text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl transition-colors z-10 cursor-pointer ${
+              className={`relative min-h-[44px] min-w-0 px-2 sm:px-3 py-2.5 sm:py-3 text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl transition-colors z-10 cursor-pointer ${
                 isCurrent 
                   ? 'text-primary-700 dark:text-primary-300' 
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
@@ -863,50 +924,69 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
         })}
       </div>
 
-      <div className="min-h-[420px] sm:min-h-[600px]">
+      <div className="min-h-[420px] sm:min-h-[600px] w-full min-w-0">
         {activeTab === 'NOTES' && (
-          <div className="animate-in fade-in duration-300">
+          <div className="animate-in fade-in duration-300 w-full min-w-0">
             
             {/* TOP BAR / ACTIONS */}
             {viewMode !== 'EDITOR' && viewMode !== 'AI_GENERATOR' && (
-              <div className="space-y-3 sm:space-y-4 mb-5 sm:mb-6">
+              <div className="space-y-3 sm:space-y-4 mb-5 sm:mb-6 w-full min-w-0">
                 
                 {/* Search & Main Actions */}
-                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3 w-full min-w-0">
                   <div className="flex-1 relative min-w-0">
                     <input 
                       type="text" 
                       placeholder="Search notes, folders, topics..." 
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 text-sm text-slate-800 dark:text-white"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSearchQuery(val);
+                        if (val.trim() && viewMode === 'FOLDERS') {
+                          setViewMode('LIST');
+                        }
+                      }}
+                      className="w-full min-w-0 pl-10 pr-9 py-2.5 min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 text-sm text-slate-800 dark:text-white"
                     />
-                    <Folder className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
+                    <Folder className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="absolute right-2.5 top-2.5 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+                        aria-label="Clear search"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
                     {/* View Switcher: Folders Hub vs Notes List */}
                     <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl grid grid-cols-2 sm:flex items-center border border-slate-200 dark:border-slate-700 text-xs font-semibold">
                       <button
+                        type="button"
                         onClick={() => { setSelectedFolder(null); setViewMode('FOLDERS'); }}
-                        className={`px-3 py-2 sm:py-1.5 rounded-lg transition text-center ${viewMode === 'FOLDERS' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+                        className={`px-3 py-2 sm:py-1.5 rounded-lg transition text-center cursor-pointer ${viewMode === 'FOLDERS' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
                       >
                         Folders Hub
                       </button>
                       <button
+                        type="button"
                         onClick={() => setViewMode('LIST')}
-                        className={`px-3 py-2 sm:py-1.5 rounded-lg transition text-center ${viewMode === 'LIST' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+                        className={`px-3 py-2 sm:py-1.5 rounded-lg transition text-center cursor-pointer ${viewMode === 'LIST' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
                       >
-                        All Notes
+                        All Notes ({notes.length})
                       </button>
                     </div>
 
                     <div className="grid grid-cols-3 sm:flex items-center gap-2">
                       <motion.button 
+                        type="button"
                         whileHover={{ y: -2, scale: 1.02 }}
                         whileTap={{ scale: 0.96 }}
                         onClick={openCreateFolderModal}
-                        className="px-2.5 sm:px-3.5 py-2.5 min-h-[44px] bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer group"
+                        className="px-2 sm:px-3.5 py-2.5 min-h-[44px] min-w-0 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer group"
                         title="Create a new study category/folder"
                       >
                         <FolderPlus className="w-4 h-4 shrink-0 text-primary-600 dark:text-primary-400 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" />
@@ -914,20 +994,22 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                       </motion.button>
 
                       <motion.button 
+                        type="button"
                         whileHover={{ y: -2, scale: 1.03 }}
                         whileTap={{ scale: 0.96 }}
                         onClick={() => setViewMode('AI_GENERATOR')} 
-                        className="btn-glow-border px-2.5 sm:px-4 py-2.5 min-h-[44px] bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer group"
+                        className="btn-glow-border px-2 sm:px-4 py-2.5 min-h-[44px] min-w-0 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer group"
                       >
                         <Sparkles className="w-3.5 h-3.5 shrink-0 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" /> 
                         <span className="truncate">AI Notes</span>
                       </motion.button>
 
                       <motion.button 
+                        type="button"
                         whileHover={{ y: -2, scale: 1.03 }}
                         whileTap={{ scale: 0.96 }}
                         onClick={() => handleCreateNote('Blank', selectedFolder || undefined)} 
-                        className="btn-glow-border px-2.5 sm:px-4 py-2.5 min-h-[44px] bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer group"
+                        className="btn-glow-border px-2 sm:px-4 py-2.5 min-h-[44px] min-w-0 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer group"
                       >
                         <Plus className="w-4 h-4 shrink-0 group-hover:rotate-90 group-hover:scale-110 transition-transform duration-300" /> 
                         <span className="truncate"><span className="sm:hidden">Note</span><span className="hidden sm:inline">New Note</span></span>
@@ -936,62 +1018,134 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   </div>
                 </div>
 
-                {/* HORIZONTAL CATEGORY / FOLDER TABS BAR (when in List View or when filtering) */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar">
-                  <button
-                    onClick={() => { setSelectedFolder(null); }}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 border ${
-                      selectedFolder === null 
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs' 
-                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>📁 All Notes</span>
-                    <span className="text-[10px] opacity-75 font-mono">({notes.length})</span>
-                  </button>
+                {/* WRAPPING FOLDER FILTER CHIPS (shown in List View — zero horizontal page sliding) */}
+                {viewMode === 'LIST' && (
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedFolder(null); }}
+                      className={`px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold transition flex items-center gap-1.5 border cursor-pointer ${
+                        selectedFolder === null 
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs' 
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>📁 All Notes</span>
+                      <span className="text-[10px] opacity-75 font-mono">({notes.length})</span>
+                    </button>
 
-                  {foldersList.map((f) => {
-                    const count = notes.filter(n => (n.folder || 'General Notes') === f.name).length;
-                    const isSelected = selectedFolder === f.name;
-                    const col = FOLDER_COLORS[f.color] || FOLDER_COLORS.indigo;
+                    {foldersList.map((f) => {
+                      const count = notes.filter(n => (n.folder || 'General Notes') === f.name).length;
+                      const isSelected = selectedFolder === f.name;
+                      const col = FOLDER_COLORS[f.color] || FOLDER_COLORS.indigo;
 
-                    return (
-                      <button
-                        key={f.id}
-                        onClick={() => {
-                          setSelectedFolder(f.name);
-                          if (viewMode === 'FOLDERS') setViewMode('LIST');
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 border ${
-                          isSelected
-                            ? `${col.lightBg} ${col.text} ${col.border} ring-1 ${col.border}`
-                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50'
-                        }`}
-                      >
-                        <span>{f.icon || '📁'}</span>
-                        <span>{f.name}</span>
-                        <span className="text-[10px] opacity-70 font-mono">({count})</span>
-                      </button>
-                    );
-                  })}
+                      return (
+                        <button
+                          type="button"
+                          key={f.id}
+                          onClick={() => {
+                            setSelectedFolder(f.name);
+                          }}
+                          className={`px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold transition flex items-center gap-1.5 border max-w-full cursor-pointer ${
+                            isSelected
+                              ? `${col.lightBg} ${col.text} ${col.border} ring-1 ${col.border}`
+                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50'
+                          }`}
+                        >
+                          <span className="shrink-0">{f.icon || '📁'}</span>
+                          <span className="truncate max-w-[140px]">{f.name}</span>
+                          <span className="text-[10px] opacity-70 font-mono shrink-0">({count})</span>
+                        </button>
+                      );
+                    })}
 
-                  <button
-                    onClick={openCreateFolderModal}
-                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/30 border border-dashed border-primary-300 dark:border-primary-800 whitespace-nowrap flex items-center gap-1 transition"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Folder</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={openCreateFolderModal}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-bold text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/30 border border-dashed border-primary-300 dark:border-primary-800 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Folder</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
             {/* FOLDERS OVERVIEW VIEW */}
             {viewMode === 'FOLDERS' && (
-              <div className="space-y-6">
-                
+              <div className="space-y-6 w-full min-w-0">
+
+                {/* Immediate Access to User's Created Notes */}
+                {notes.length > 0 && (
+                  <div className="space-y-3 w-full min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-white flex items-center gap-2">
+                          <StickyNote className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" />
+                          <span>Your Created Notes</span>
+                          <span className="text-xs font-mono text-slate-400">({notes.length})</span>
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedFolder(null); setViewMode('LIST'); }}
+                        className="text-xs font-bold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <span>View All</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full min-w-0">
+                      {notes.slice(0, 6).map((note) => {
+                        const noteFolder = getFolderConfig(note.folder || 'General Notes');
+                        const col = FOLDER_COLORS[noteFolder.color] || FOLDER_COLORS.indigo;
+                        return (
+                          <div
+                            key={note.id}
+                            onClick={() => { setEditingNote(note); setMobileEditorTab('write'); setViewMode('EDITOR'); }}
+                            className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:border-primary-400 dark:hover:border-primary-600 transition cursor-pointer shadow-xs hover:shadow-md flex flex-col justify-between gap-2.5 min-w-0"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center justify-between gap-2 mb-2">
+                                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 max-w-[70%] ${col.lightBg} ${col.text}`}>
+                                  <span className="shrink-0">{noteFolder.icon || '📁'}</span>
+                                  <span className="truncate">{noteFolder.name}</span>
+                                </span>
+                                <StatusIcon status={note.status} />
+                              </div>
+                              <h4 className="font-bold text-sm text-slate-800 dark:text-white truncate">
+                                {note.title || 'Untitled Note'}
+                              </h4>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1 leading-relaxed break-words">
+                                {note.content ? note.content.replace(/[#*`_]/g, '') : 'Empty note — tap to write...'}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+                              <span>{new Date(note.date).toLocaleDateString()}</span>
+                              <span className="text-primary-600 dark:text-primary-400 font-bold flex items-center gap-0.5">
+                                Open <ChevronRight className="w-3 h-3" />
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Folders Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="space-y-3 w-full min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-white flex items-center gap-2">
+                      <Folder className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" />
+                      <span>Study Folders</span>
+                      <span className="text-xs font-mono text-slate-400">({foldersList.length})</span>
+                    </h3>
+                  </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 w-full min-w-0">
                   
                   {/* Create New Folder Action Card */}
                   <motion.div
@@ -1001,7 +1155,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     whileHover={{ y: -4, scale: 1.01 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={openCreateFolderModal}
-                    className="p-6 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-primary-400 dark:hover:border-primary-600 bg-white/50 dark:bg-slate-800/50 flex flex-col items-center justify-center text-center cursor-pointer group transition-colors min-h-[190px]"
+                    className="p-5 sm:p-6 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-primary-400 dark:hover:border-primary-600 bg-white/50 dark:bg-slate-800/50 flex flex-col items-center justify-center text-center cursor-pointer group transition-colors min-h-[150px] sm:min-h-[190px]"
                   >
                     <div className="w-12 h-12 rounded-2xl bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                       <FolderPlus className="w-6 h-6" />
@@ -1086,48 +1240,49 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     );
                   })}
                 </div>
+                </div>
               </div>
             )}
 
             {/* LIST VIEW */}
             {viewMode === 'LIST' && (
-              <div className="space-y-4">
+              <div className="space-y-4 w-full min-w-0">
                 
                 {/* Breadcrumbs & Filter Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-700">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-700 w-full min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     <button 
+                      type="button"
                       onClick={() => { setSelectedFolder(null); setViewMode('FOLDERS'); }}
-                      className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      className="p-2 min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 cursor-pointer"
                       title="Back to all folders"
                     >
                       <ChevronRight className="w-4 h-4 rotate-180" />
                     </button>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xl font-black text-slate-800 dark:text-white">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-lg sm:text-xl font-black text-slate-800 dark:text-white truncate">
                           {selectedFolder || 'All Notes'}
                         </span>
-                        {selectedFolder && (
-                          <span className="text-xs text-slate-400 font-medium">
-                            ({filteredNotes.length} notes)
-                          </span>
-                        )}
+                        <span className="text-xs text-slate-400 font-medium shrink-0">
+                          ({filteredNotes.length} {filteredNotes.length === 1 ? 'note' : 'notes'})
+                        </span>
                       </div>
-                      <div className="text-xs text-slate-400">
+                      <div className="text-xs text-slate-400 truncate">
                         {selectedFolder ? `Organized under "${selectedFolder}" folder` : 'Browsing all student study materials'}
                       </div>
                     </div>
                   </div>
 
-                  {/* Filter by Status */}
-                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 max-w-full">
-                    <div className="flex items-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-1 text-xs shrink-0">
+                  {/* Filter by Status & Tag (wrapping cleanly — zero horizontal scrolling) */}
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    <div className="grid grid-cols-4 sm:flex items-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-1 text-xs w-full sm:w-auto">
                       {(['ALL', 'New', 'Revised', 'Mastered'] as const).map((st) => (
                         <button
+                          type="button"
                           key={st}
                           onClick={() => setStatusFilter(st)}
-                          className={`px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition ${
+                          className={`px-2 sm:px-2.5 py-1.5 rounded-lg font-medium text-center transition cursor-pointer ${
                             statusFilter === st ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-bold' : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
@@ -1140,7 +1295,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                       <select 
                         value={selectedTag || ''}
                         onChange={(e) => setSelectedTag(e.target.value || null)}
-                        className="px-3 py-1.5 min-h-[36px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-xs text-slate-700 dark:text-slate-200 shrink-0"
+                        className="w-full sm:w-auto px-3 py-1.5 min-h-[38px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-xs text-slate-700 dark:text-slate-200"
                       >
                         <option value="">All Tags</option>
                         {allTags.map(tag => (
@@ -1276,16 +1431,18 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
             {/* EDITOR VIEW */}
             {viewMode === 'EDITOR' && editingNote && (
-              <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden animate-in zoom-in-95 duration-300">
+              <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xl overflow-x-clip animate-in zoom-in-95 duration-300 w-full min-w-0">
                 {/* Editor Header */}
-                <div className="px-3.5 sm:px-6 py-3.5 sm:py-4 bg-white dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3">
+                <div className="px-3.5 sm:px-6 py-3.5 sm:py-4 bg-white dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 rounded-t-2xl sm:rounded-t-3xl">
                   <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
                     <button 
-                      onClick={() => setViewMode('LIST')} 
-                      className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition shrink-0"
-                      title="Back to notes list"
+                      type="button"
+                      onClick={handleCloseEditor} 
+                      className="px-2.5 py-2 min-h-[40px] flex items-center justify-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl transition shrink-0 text-xs font-bold border border-slate-200 dark:border-slate-700 cursor-pointer"
+                      title="Save & back to notes list"
                     >
-                      <X className="w-5 h-5 text-slate-400" />
+                      <ChevronRight className="w-4 h-4 rotate-180" />
+                      <span>Back</span>
                     </button>
                     
                     <div className="flex-1 min-w-0">
@@ -1293,35 +1450,36 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                         type="text" 
                         value={editingNote.title} 
                         onChange={(e) => setEditingNote({...editingNote, title: e.target.value})}
-                        className="font-bold text-base sm:text-lg text-slate-800 dark:text-white bg-transparent outline-none w-full border-b border-transparent focus:border-primary-500"
+                        className="font-bold text-base sm:text-lg text-slate-800 dark:text-white bg-transparent outline-none w-full min-w-0 border-b border-transparent focus:border-primary-500"
                         placeholder="Note Title"
                       />
 
                       {/* Folder / Category Selector Dropdown in Editor */}
-                      <div className="relative inline-block mt-1">
+                      <div className="relative inline-block mt-1 max-w-full">
                         <button
                           type="button"
                           onClick={() => setEditorFolderDropdownOpen(!editorFolderDropdownOpen)}
-                          className="flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition"
+                          className="flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition max-w-full cursor-pointer"
                         >
-                          <span>{getFolderConfig(editingNote.folder || 'General Notes').icon}</span>
-                          <span>Folder: {editingNote.folder || 'General Notes'}</span>
-                          <ChevronRight className="w-3 h-3 rotate-90" />
+                          <span className="shrink-0">{getFolderConfig(editingNote.folder || 'General Notes').icon}</span>
+                          <span className="truncate">Folder: {editingNote.folder || 'General Notes'}</span>
+                          <ChevronRight className="w-3 h-3 rotate-90 shrink-0" />
                         </button>
 
                         {editorFolderDropdownOpen && (
-                          <div className="absolute left-0 mt-1 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-1.5 z-40">
+                          <div className="absolute left-0 mt-1 w-56 max-w-[calc(100vw-3rem)] max-h-60 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-1.5 z-40">
                             <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
                               Assign Folder / Category
                             </div>
                             {foldersList.map(f => (
                               <button
+                                type="button"
                                 key={f.id}
                                 onClick={() => {
                                   setEditingNote({ ...editingNote, folder: f.name, subject: f.name });
                                   setEditorFolderDropdownOpen(false);
                                 }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
+                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
                                   (editingNote.folder || 'General Notes') === f.name ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-600 font-bold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                 }`}
                               >
@@ -1329,16 +1487,17 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                                   <span>{f.icon || '📁'}</span>
                                   <span className="truncate">{f.name}</span>
                                 </span>
-                                {(editingNote.folder || 'General Notes') === f.name && <FolderCheck className="w-3.5 h-3.5 text-primary-600" />}
+                                {(editingNote.folder || 'General Notes') === f.name && <FolderCheck className="w-3.5 h-3.5 text-primary-600 shrink-0" />}
                               </button>
                             ))}
                             <div className="mt-1 pt-1 border-t border-slate-100 dark:border-slate-800">
                               <button
+                                type="button"
                                 onClick={() => {
                                   setEditorFolderDropdownOpen(false);
                                   openCreateFolderModal();
                                 }}
-                                className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-primary-600 dark:text-primary-400 font-bold hover:bg-primary-50 dark:hover:bg-primary-950/30 rounded-lg"
+                                className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-primary-600 dark:text-primary-400 font-bold hover:bg-primary-50 dark:hover:bg-primary-950/30 rounded-lg cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" /> + Create New Folder
                               </button>
@@ -1349,48 +1508,54 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
                     {/* Voice Dictation Button */}
                     {isRecording ? (
                       <button
+                        type="button"
                         onClick={stopVoiceRecording}
-                        className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-rose-500/20 animate-pulse transition active:scale-95"
+                        className="px-3 py-2 min-h-[40px] bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-rose-500/20 animate-pulse transition active:scale-95 cursor-pointer"
                       >
-                        <Square className="w-3 h-3 fill-white" />
-                        <span>Done ({Math.floor(recordingDuration / 60)}:{(recordingDuration % 60).toString().padStart(2, '0')})</span>
+                        <Square className="w-3 h-3 fill-white shrink-0" />
+                        <span className="truncate">Done ({Math.floor(recordingDuration / 60)}:{(recordingDuration % 60).toString().padStart(2, '0')})</span>
                       </button>
                     ) : (
                       <button
+                        type="button"
                         onClick={startVoiceRecording}
-                        className="px-3 py-2 bg-primary-50 dark:bg-primary-950/30 hover:bg-primary-100 dark:hover:bg-primary-900/40 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition active:scale-95"
+                        className="px-3 py-2 min-h-[40px] bg-primary-50 dark:bg-primary-950/30 hover:bg-primary-100 dark:hover:bg-primary-900/40 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
                       >
-                        <Mic className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+                        <Mic className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
                         <span>Dictate</span>
                       </button>
                     )}
 
                     {/* Export */}
                     <button 
+                      type="button"
                       onClick={() => setIsExportOpen(true)} 
-                      className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition active:scale-95"
+                      className="px-3 py-2 min-h-[40px] bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition active:scale-95 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>Export</span>
                     </button>
 
                     <button 
+                      type="button"
                       onClick={() => editingNote.id && handleDeleteNote(editingNote.id)}
-                      className="p-2 bg-rose-50 dark:bg-rose-950/20 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 rounded-xl transition active:scale-95"
+                      className="px-3 sm:px-2.5 py-2 min-h-[40px] bg-rose-50 dark:bg-rose-950/20 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
                       title="Delete Note"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span className="sm:hidden">Delete</span>
                     </button>
 
                     <motion.button 
+                      type="button"
                       whileHover={{ y: -1, scale: 1.03 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={handleSaveNote} 
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition cursor-pointer"
+                      className="px-4 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 transition cursor-pointer"
                     >
                       <AnimatePresence mode="wait" initial={false}>
                         {justSavedNote ? (
@@ -1495,21 +1660,21 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   );
                 })()}
 
-                {/* AI Actions Quick Bar */}
-                <div className="px-3.5 sm:px-6 py-2 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
+                {/* AI Actions Quick Bar (wrapping — zero horizontal sliding) */}
+                <div className="px-3.5 sm:px-6 py-2.5 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700 flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
                   <span className="font-bold text-slate-400 flex items-center gap-1 text-[11px] uppercase tracking-wider shrink-0">
                     <Sparkles className="w-3 h-3 text-primary-500" /> AI:
                   </span>
-                  <button onClick={() => handleAiAction('summarize')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-primary-700 dark:text-primary-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-primary-50">
+                  <button type="button" disabled={isAiLoading} onClick={() => handleAiAction('summarize')} className="px-2.5 py-1.5 min-h-[34px] bg-white dark:bg-slate-800 text-primary-700 dark:text-primary-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-primary-50 disabled:opacity-50 cursor-pointer">
                     Summarize
                   </button>
-                  <button onClick={() => handleAiAction('simplify')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-blue-50">
+                  <button type="button" disabled={isAiLoading} onClick={() => handleAiAction('simplify')} className="px-2.5 py-1.5 min-h-[34px] bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-blue-50 disabled:opacity-50 cursor-pointer">
                     Simplify
                   </button>
-                  <button onClick={() => handleAiAction('mcq')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-purple-50">
+                  <button type="button" disabled={isAiLoading} onClick={() => handleAiAction('mcq')} className="px-2.5 py-1.5 min-h-[34px] bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-purple-50 disabled:opacity-50 cursor-pointer">
                     Generate MCQs
                   </button>
-                  <button onClick={() => handleAiAction('translate')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-amber-50">
+                  <button type="button" disabled={isAiLoading} onClick={() => handleAiAction('translate')} className="px-2.5 py-1.5 min-h-[34px] bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-amber-50 disabled:opacity-50 cursor-pointer">
                     Translate (Hindi)
                   </button>
                 </div>
@@ -1520,7 +1685,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     <button
                       type="button"
                       onClick={() => setMobileEditorTab('write')}
-                      className={`py-2 rounded-lg transition ${
+                      className={`py-2 rounded-lg transition cursor-pointer ${
                         mobileEditorTab === 'write'
                           ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                           : 'text-slate-500 dark:text-slate-400'
@@ -1531,7 +1696,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     <button
                       type="button"
                       onClick={() => setMobileEditorTab('preview')}
-                      className={`py-2 rounded-lg transition ${
+                      className={`py-2 rounded-lg transition cursor-pointer ${
                         mobileEditorTab === 'preview'
                           ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                           : 'text-slate-500 dark:text-slate-400'
@@ -1543,18 +1708,18 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                 </div>
 
                 {/* Editor Body — Single-pane tab view on mobile, side-by-side split on md+ */}
-                <div className="flex flex-col md:flex-row min-h-[360px] h-[55dvh] md:h-[520px] lg:h-[580px]">
+                <div className="flex flex-col md:flex-row min-h-[360px] h-[55dvh] md:h-[520px] lg:h-[580px] w-full min-w-0">
                   {/* Markdown Editor */}
                   <textarea 
                     value={editingNote.content}
                     onChange={(e) => setEditingNote({...editingNote, content: e.target.value})}
                     placeholder="Write your study notes here..."
-                    className={`${mobileEditorTab === 'write' ? 'block' : 'hidden'} md:block flex-1 p-4 sm:p-6 bg-transparent outline-none resize-none dark:text-slate-200 md:border-r border-slate-100 dark:border-slate-700 font-mono text-sm leading-relaxed`}
+                    className={`${mobileEditorTab === 'write' ? 'block' : 'hidden'} md:block flex-1 w-full min-w-0 p-4 sm:p-6 bg-transparent outline-none resize-none dark:text-slate-200 md:border-r border-slate-100 dark:border-slate-700 font-mono text-sm leading-relaxed`}
                   />
                   
                   {/* Live Preview */}
-                  <div className={`${mobileEditorTab === 'preview' ? 'block' : 'hidden'} md:block flex-1 p-4 sm:p-6 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/20 custom-scrollbar`}>
-                    <div className="prose prose-sm dark:prose-invert max-w-none markdown-body">
+                  <div className={`${mobileEditorTab === 'preview' ? 'block' : 'hidden'} md:block flex-1 w-full min-w-0 p-4 sm:p-6 overflow-y-auto overflow-x-hidden bg-slate-50/50 dark:bg-slate-900/20 custom-scrollbar`}>
+                    <div className="prose prose-sm dark:prose-invert max-w-none markdown-body break-words [&_table]:block [&_table]:overflow-x-auto [&_pre]:overflow-x-auto [&_pre]:max-w-full">
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{editingNote.content || '*No content yet*'}</ReactMarkdown>
                     </div>
                   </div>
@@ -1965,12 +2130,34 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
         {/* --- REMINDERS TAB --- */}
         {activeTab === 'REMINDERS' && (
-          <div className="max-w-3xl mx-auto animate-in fade-in duration-300">
+          <div className="max-w-3xl mx-auto w-full min-w-0 animate-in fade-in duration-300">
             <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6 mb-5 sm:mb-6">
               <h3 className="font-bold text-base text-slate-800 dark:text-white mb-3.5 sm:mb-4 flex items-center gap-2">
                 <Plus className="w-4 h-4 text-primary-500" /> Add New Study Task
               </h3>
-              <div className="flex flex-col md:flex-row gap-2.5 sm:gap-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newReminder.trim()) return;
+                  let dueIso = '';
+                  if (newDate) {
+                    const parsed = new Date(`${newDate}T${newTime || '23:59'}`);
+                    if (!Number.isNaN(parsed.getTime())) {
+                      dueIso = parsed.toISOString();
+                    }
+                  }
+                  const item: ReminderItem = {
+                    id: `rem-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    task: newReminder.trim(),
+                    dueTime: dueIso,
+                    completed: false
+                  };
+                  setReminders([item, ...reminders]);
+                  setNewReminder(''); setNewDate(''); setNewTime('');
+                  triggerToast('Task Added ✅', 'New task added to your list.', 'Important Alerts');
+                }}
+                className="flex flex-col md:flex-row gap-2.5 sm:gap-3"
+              >
                 <input 
                   type="text" 
                   value={newReminder}
@@ -1978,7 +2165,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   placeholder="e.g. Revise Calculus Chapter 4 exercises..."
                   className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-sm dark:text-white"
                 />
-                <div className="grid grid-cols-2 md:flex gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:flex gap-2 min-w-0">
                   <input 
                     type="date" 
                     value={newDate}
@@ -1993,53 +2180,52 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   />
                 </div>
                 <motion.button 
+                  type="submit"
                   whileHover={{ y: -2, scale: 1.02 }}
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => {
-                    if (!newReminder.trim()) return;
-                    const dueTimeString = newDate ? `${newDate}T${newTime || '23:59'}` : '';
-                    const item: ReminderItem = {
-                      id: `rem-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                      task: newReminder,
-                      dueTime: dueTimeString ? new Date(dueTimeString).toISOString() : '',
-                      completed: false
-                    };
-                    setReminders([...reminders, item]);
-                    setNewReminder(''); setNewDate(''); setNewTime('');
-                    triggerToast('Task Added ✅', 'New task added to your list.', 'Important Alerts');
-                  }}
                   className="btn-glow-border w-full md:w-auto min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 group cursor-pointer shadow-md shrink-0"
                 >
                   <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform duration-300" />
                   <span>Add Task</span>
                 </motion.button>
-              </div>
+              </form>
             </div>
 
-            <div className="space-y-2.5">
-              {reminders.map(item => (
-                <div key={item.id} className={`flex items-center gap-3 p-3.5 sm:p-4 bg-white dark:bg-slate-800 rounded-2xl border transition-all ${item.completed ? 'border-slate-100 dark:border-slate-800 opacity-60' : 'border-slate-200 dark:border-slate-700 shadow-xs'}`}>
-                  <button 
-                    onClick={() => setReminders(reminders.map(r => r.id === item.id ? {...r, completed: !r.completed} : r))}
-                    className={`w-7 h-7 sm:w-6 sm:h-6 shrink-0 rounded-lg border-2 flex items-center justify-center transition-colors ${item.completed ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-primary-500'}`}
-                  >
-                    {item.completed && <CheckSquare className="w-3.5 h-3.5 text-white" />}
-                  </button>
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-sm font-semibold break-words ${item.completed ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-white'}`}>{item.task}</p>
-                    {item.dueTime && (
-                      <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
-                        <Clock className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{new Date(item.dueTime).toLocaleString()}</span>
-                      </p>
-                    )}
+            {reminders.length === 0 ? (
+              <div className="py-12 px-4 text-center bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-700">
+                <Bell className="w-10 h-10 mx-auto mb-3 text-slate-300 dark:text-slate-600" />
+                <h4 className="font-bold text-slate-700 dark:text-slate-200 text-sm">No study tasks yet</h4>
+                <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
+                  Add homework deadlines, revision checklists, or exam reminders above.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {reminders.map(item => (
+                  <div key={item.id} className={`flex items-center gap-3 p-3.5 sm:p-4 bg-white dark:bg-slate-800 rounded-2xl border transition-all ${item.completed ? 'border-slate-100 dark:border-slate-800 opacity-60' : 'border-slate-200 dark:border-slate-700 shadow-xs'}`}>
+                    <button 
+                      type="button"
+                      onClick={() => setReminders(reminders.map(r => r.id === item.id ? {...r, completed: !r.completed} : r))}
+                      className={`w-7 h-7 sm:w-6 sm:h-6 shrink-0 rounded-lg border-2 flex items-center justify-center transition-colors cursor-pointer ${item.completed ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-primary-500'}`}
+                    >
+                      {item.completed && <CheckSquare className="w-3.5 h-3.5 text-white" />}
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-sm font-semibold break-words ${item.completed ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-white'}`}>{item.task}</p>
+                      {item.dueTime && (
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{new Date(item.dueTime).toLocaleString()}</span>
+                        </p>
+                      )}
+                    </div>
+                    <button type="button" onClick={() => setReminders(reminders.filter(r => r.id !== item.id))} className="text-slate-300 hover:text-rose-500 p-2 min-w-[36px] min-h-[36px] flex items-center justify-center shrink-0 transition cursor-pointer">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button onClick={() => setReminders(reminders.filter(r => r.id !== item.id))} className="text-slate-300 hover:text-rose-500 p-2 min-w-[36px] min-h-[36px] flex items-center justify-center shrink-0 transition">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -2077,6 +2263,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              onClick={() => setIsFolderModalOpen(false)}
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
             >
               <motion.div
@@ -2084,14 +2271,15 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.94, y: 12 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl"
               >
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-black text-lg text-slate-900 dark:text-white flex items-center gap-2">
                     <FolderPlus className="w-5 h-5 text-primary-600" />
                     <span>{editingFolder ? 'Edit Folder' : 'Create Study Folder'}</span>
                   </h3>
-                  <button onClick={() => setIsFolderModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-600">
+                  <button type="button" onClick={() => setIsFolderModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
@@ -2120,7 +2308,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                           type="button"
                           key={emoji}
                           onClick={() => setFolderFormIcon(emoji)}
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg border transition ${
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg border transition cursor-pointer ${
                             folderFormIcon === emoji 
                               ? 'bg-primary-50 dark:bg-primary-950/40 border-primary-500 scale-110 shadow-xs' 
                               : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -2135,7 +2323,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   {/* Color Selection */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Color Accent</label>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {Object.keys(FOLDER_COLORS).map((cKey) => {
                         const cObj = FOLDER_COLORS[cKey];
                         return (
@@ -2143,7 +2331,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                             type="button"
                             key={cKey}
                             onClick={() => setFolderFormColor(cKey)}
-                            className={`w-7 h-7 rounded-full ${cObj.bg} transition transform ${
+                            className={`w-7 h-7 rounded-full ${cObj.bg} transition transform cursor-pointer ${
                               folderFormColor === cKey ? 'ring-2 ring-offset-2 ring-primary-500 scale-110' : 'opacity-70 hover:opacity-100'
                             }`}
                           />
@@ -2168,13 +2356,13 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     <button
                       type="button"
                       onClick={() => setIsFolderModalOpen(false)}
-                      className="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-200 transition"
+                      className="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-200 transition cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 py-2.5 bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-xl text-xs shadow-md transition"
+                      className="flex-1 py-2.5 bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
                     >
                       {editingFolder ? 'Save Changes' : 'Create Folder'}
                     </button>
@@ -2192,6 +2380,10 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              onClick={() => {
+                setIsDeleteFolderModalOpen(false);
+                setDeleteFolderTarget(null);
+              }}
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
             >
               <motion.div
@@ -2199,7 +2391,8 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.92, y: 12 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center"
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-sm w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl text-center"
               >
                 <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
                   <Trash2 className="w-6 h-6" />

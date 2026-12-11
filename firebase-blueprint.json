@@ -36,6 +36,7 @@
         "totalTutorSessions": { "type": "integer" },
         "totalRevisionsCompleted": { "type": "integer" },
         "leaderboardOptOut": { "type": "boolean" },
+        "completedAiTasks": { "type": "object" },
         "updatedAt": { "type": "integer" }
       },
       "required": ["uid", "totalXP", "availableCoins", "currentLevel", "currentRank", "updatedAt"]

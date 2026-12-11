@@ -13,7 +13,7 @@ export type GamificationActivityType =
   | 'practice_milestone'
   | 'study_goal';
 
-export type StudentClassNumber = 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type StudentClassNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
 export type ClassLearningModeId =
   | 'FOUNDATION'
@@ -210,22 +210,33 @@ export function calculateLevelProgress(totalXP: number): LevelProgressInfo {
 }
 
 /**
- * Extracts a numeric class (6–12) from any student profile grade string
- * (e.g. "10th Grade", "Class 9", "8", "Grade 12 Science").
+ * Extracts a numeric class (1–12) from any student profile grade string
+ * (e.g. "10th Grade", "Class 9", "8", "Grade 5", "1st PUC", "Class 12 Science").
  */
 export function parseStudentClassNumber(grade?: string | null): StudentClassNumber {
-  const raw = String(grade || '').toLowerCase();
-  const match = raw.match(/\b(12|11|10|9|8|7|6)\b/);
-  if (match) {
-    return Number(match[1]) as StudentClassNumber;
+  const raw = String(grade || '').trim().toLowerCase();
+  if (!raw) return 10;
+
+  if (raw.includes('2nd puc') || raw.includes('puc 2') || raw.includes('puc ii')) return 12;
+  if (raw.includes('1st puc') || raw.includes('puc 1') || raw.includes('puc i')) return 11;
+
+  const numMatch = raw.match(/(?:^|[^0-9])(12|11|10|[1-9])(?:st|nd|rd|th)?(?=$|[^0-9])/);
+  if (numMatch) {
+    return Number(numMatch[1]) as StudentClassNumber;
   }
-  if (raw.includes('twelfth') || raw.includes('12th')) return 12;
-  if (raw.includes('eleventh') || raw.includes('11th')) return 11;
-  if (raw.includes('tenth') || raw.includes('10th')) return 10;
-  if (raw.includes('ninth') || raw.includes('9th')) return 9;
-  if (raw.includes('eighth') || raw.includes('8th')) return 8;
-  if (raw.includes('seventh') || raw.includes('7th')) return 7;
-  if (raw.includes('sixth') || raw.includes('6th')) return 6;
+
+  if (raw.includes('twelfth')) return 12;
+  if (raw.includes('eleventh')) return 11;
+  if (raw.includes('tenth')) return 10;
+  if (raw.includes('ninth')) return 9;
+  if (raw.includes('eighth')) return 8;
+  if (raw.includes('seventh')) return 7;
+  if (raw.includes('sixth')) return 6;
+  if (raw.includes('fifth')) return 5;
+  if (raw.includes('fourth')) return 4;
+  if (raw.includes('third')) return 3;
+  if (raw.includes('second')) return 2;
+  if (raw.includes('first')) return 1;
   return 10;
 }
 
@@ -451,6 +462,20 @@ export function getClassAdaptiveProfile(grade?: string | null, board = 'CBSE'): 
   }
 
   if (classNumber <= 7) {
+    const mathChapter =
+      classNumber <= 3
+        ? 'Addition, Subtraction and Number Patterns'
+        : classNumber <= 5
+        ? 'Multiplication, Division and Fractions'
+        : classNumber === 6
+        ? 'Fractions and Decimals'
+        : 'Integers and Simple Equations';
+    const scienceChapter =
+      classNumber <= 5
+        ? 'Plants, Animals and Our Environment'
+        : classNumber === 6
+        ? 'Components of Food and Light'
+        : 'Nutrition in Plants and Heat';
     return {
       classNumber,
       modeId: 'FOUNDATION',
@@ -470,23 +495,45 @@ export function getClassAdaptiveProfile(grade?: string | null, board = 'CBSE'): 
           id: `c${classNumber}-math-core`,
           title: `Class ${classNumber} Maths Foundations`,
           subject: 'Mathematics',
-          chapter: classNumber === 6 ? 'Fractions and Decimals' : 'Integers and Simple Equations',
+          chapter: mathChapter,
           mode: 'QUIZ',
           difficulty: 'Easy',
           questionCount: 6,
           challengeType: 'Core Practice',
-          description: 'Step-by-step conceptual questions to strengthen fundamentals.',
+          description: `Step-by-step Class ${classNumber} conceptual questions to strengthen fundamentals.`,
         },
         {
           id: `c${classNumber}-science-core`,
           title: `Class ${classNumber} Science Explorer`,
           subject: 'Science',
-          chapter: classNumber === 6 ? 'Components of Food and Light' : 'Nutrition in Plants and Heat',
+          chapter: scienceChapter,
           mode: 'QUIZ',
           difficulty: 'Easy',
           questionCount: 6,
           challengeType: 'Concept Quiz',
-          description: 'Engaging questions based on real-life science observations.',
+          description: `Engaging Class ${classNumber} questions based on real-life science observations.`,
+        },
+        {
+          id: `c${classNumber}-english-core`,
+          title: `Class ${classNumber} English & Grammar`,
+          subject: 'English',
+          chapter: 'Grammar, Reading and Vocabulary',
+          mode: 'QUIZ',
+          difficulty: 'Easy',
+          questionCount: 6,
+          challengeType: 'Language Builder',
+          description: `Fun vocabulary, comprehension, and grammar drills for Class ${classNumber}.`,
+        },
+        {
+          id: `c${classNumber}-revision-core`,
+          title: `Class ${classNumber} Quick Chapter Notes`,
+          subject: 'Social Science',
+          chapter: 'Our World and Key Concepts',
+          mode: 'SUMMARY',
+          difficulty: 'Easy',
+          questionCount: 5,
+          challengeType: 'Summary Revision',
+          description: `Easy-to-remember Class ${classNumber} summary notes for rapid revision.`,
         },
       ],
     };
@@ -517,7 +564,7 @@ export function getClassAdaptiveProfile(grade?: string | null, board = 'CBSE'): 
         difficulty: 'Hard',
         questionCount: 10,
         challengeType: 'Analytical Quiz',
-        description: 'High-rigor conceptual & numerical questions for senior secondary mastery.',
+        description: `High-rigor Class ${classNumber} conceptual & numerical questions for mastery.`,
       },
       {
         id: `c${classNumber}-math-drill`,
@@ -528,7 +575,29 @@ export function getClassAdaptiveProfile(grade?: string | null, board = 'CBSE'): 
         difficulty: 'Hard',
         questionCount: 10,
         challengeType: 'Mastery Check',
-        description: 'Structured problem-solving drills aligned to senior board standards.',
+        description: `Structured Class ${classNumber} problem-solving drills aligned to board standards.`,
+      },
+      {
+        id: `c${classNumber}-chemistry-drill`,
+        title: `Class ${classNumber} Chemistry Mastery`,
+        subject: 'Chemistry',
+        chapter: classNumber === 11 ? 'Chemical Bonding and Thermodynamics' : 'Electrochemistry and Organic Mechanisms',
+        mode: 'QUIZ',
+        difficulty: 'Medium',
+        questionCount: 8,
+        challengeType: 'Concept & Reaction Drill',
+        description: `Key equations, reactions, and numericals for Class ${classNumber} Chemistry.`,
+      },
+      {
+        id: `c${classNumber}-tutor-drill`,
+        title: `Class ${classNumber} Deep Concept Tutor`,
+        subject: 'Physics',
+        chapter: classNumber === 11 ? 'Work, Energy and Rotational Motion' : 'Optics and Modern Physics',
+        mode: 'TUTOR',
+        difficulty: 'Medium',
+        questionCount: 5,
+        challengeType: 'Guided Tutor Check',
+        description: `Resolve tough Class ${classNumber} derivations and doubts step by step.`,
       },
     ],
   };
@@ -1147,6 +1216,7 @@ export interface GamificationProfileState {
   ownedCosmetics: string[];
   achievements: UnlockedAchievementRecord[];
   missions: MissionProgressItem[];
+  completedAiTasks?: Record<string, string[]>;
   subjectStats: Record<string, SubjectPerformanceStats>;
   examMockHistory: ExamMockRecord[]; // Academic marks kept strictly separate from XP/Coins
   updatedAt: number;

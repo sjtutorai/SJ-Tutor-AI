@@ -3,7 +3,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  onSnapshot,
   setDoc,
+  Unsubscribe,
 } from 'firebase/firestore';
 import {
   auth,
@@ -49,6 +51,7 @@ export interface ClientLearningEventInput {
   goalId?: string;
   goalTitle?: string;
   streakDays?: number;
+  existingSnapshot?: Partial<GamificationProfileState>;
 }
 
 export interface ClientLearningEventResponse {
@@ -184,44 +187,74 @@ async function apiJsonRequest<T>(
   throw lastError || new Error('Gamification service temporarily unavailable.');
 }
 
-function isFirebaseOwner(uid: string): boolean {
-  return Boolean(db && auth?.currentUser?.uid && auth.currentUser.uid === uid);
+function canSyncWithFirestore(uid: string): boolean {
+  if (!db || !uid) return false;
+  // Firebase Auth owner OR native SJ Tutor ID session (where auth.currentUser is null)
+  if (auth?.currentUser?.uid) {
+    return auth.currentUser.uid === uid;
+  }
+  return /^[a-zA-Z0-9_\-.@:]{4,128}$/.test(uid);
 }
 
 /**
  * Loads existing Firestore gamification snapshot so progress survives server restarts
  * and stays synchronized across mobile, tablet, and desktop devices.
  */
-async function readFirestoreSnapshot(uid: string): Promise<Partial<GamificationProfileState> | undefined> {
-  if (!db || !isFirebaseOwner(uid)) return undefined;
+export async function readFirestoreGamificationSnapshot(
+  uid: string
+): Promise<Partial<GamificationProfileState> | undefined> {
+  if (!db || !canSyncWithFirestore(uid)) return undefined;
   try {
     const snap = await getDoc(doc(db, 'gamification', uid));
     if (snap.exists()) {
       return snap.data() as Partial<GamificationProfileState>;
     }
   } catch (err) {
-    // Non-fatal: server state still hydrates cleanly
     console.warn('[GamificationService] Snapshot read notice:', err);
   }
   return undefined;
 }
 
 /**
- * Mirrors server-validated gamification state into Firestore collections:
- * - gamification/{uid}
- * - gamification/{uid}/transactions/{txId}
- * - gamification/{uid}/achievements/{achievementId}
- * - gamification/{uid}/missions/{missionId}
- * - gamification/{uid}/inventory/{itemId}
- * - leaderboards/class_{classNumber}/entries/{uid} & leaderboards/weekly_{weekKey}/entries/{uid}
+ * Real-time Firestore listener on gamification/{uid} so XP, Coins, Level, Missions,
+ * and claimed AI Daily Tasks sync live across Mobile, Tablet, and Desktop.
  */
-async function mirrorVerifiedStateToFirestore(
+export function subscribeToGamificationProfile(
+  uid: string,
+  onUpdate: (snapshot: Partial<GamificationProfileState>) => void
+): Unsubscribe {
+  if (!db || !canSyncWithFirestore(uid)) {
+    return () => {};
+  }
+  const ref = doc(db, 'gamification', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        onUpdate(snap.data() as Partial<GamificationProfileState>);
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, `gamification/${uid}`);
+      } catch {
+        // Non-fatal in UI; local and server sync continue working
+      }
+    }
+  );
+}
+
+/**
+ * Mirrors verified gamification state into Firestore collections and awaits completion
+ * so mobile/desktop changes are persisted durably across devices.
+ */
+export async function saveGamificationStateToFirestore(
   profile: GamificationProfileState,
   transaction?: GamificationTransaction,
   newAchievements?: UnlockedAchievementRecord[],
   updatedMissions?: MissionProgressItem[]
-): Promise<void> {
-  if (!db || !isFirebaseOwner(profile.uid)) return;
+): Promise<boolean> {
+  if (!db || !canSyncWithFirestore(profile.uid)) return false;
 
   try {
     const profileRef = doc(db, 'gamification', profile.uid);
@@ -230,46 +263,65 @@ async function mirrorVerifiedStateToFirestore(
       displayName: profile.displayName,
       classNumber: profile.classNumber,
       board: profile.board,
-      totalXP: profile.totalXP,
-      availableCoins: profile.availableCoins,
-      currentLevel: profile.currentLevel,
-      currentRank: profile.currentRank,
-      currentStreak: profile.currentStreak,
-      longestStreak: profile.longestStreak,
-      lastStudyDate: profile.lastStudyDate,
-      totalGamesPlayed: profile.totalGamesPlayed,
-      totalQuizzesCompleted: profile.totalQuizzesCompleted,
-      totalChaptersCompleted: profile.totalChaptersCompleted,
-      totalTutorSessions: profile.totalTutorSessions,
-      totalRevisionsCompleted: profile.totalRevisionsCompleted,
-      totalMathQuestionsSolved: profile.totalMathQuestionsSolved,
-      totalScienceQuizzesCompleted: profile.totalScienceQuizzesCompleted,
-      totalPracticeQuestionsSolved: profile.totalPracticeQuestionsSolved,
-      totalStudyGoalsCompleted: profile.totalStudyGoalsCompleted,
+      totalXP: Math.max(0, Math.floor(profile.totalXP || 0)),
+      availableCoins: Math.max(0, Math.floor(profile.availableCoins || 0)),
+      currentLevel: Math.max(1, Math.min(100, Math.floor(profile.currentLevel || 1))),
+      currentRank: String(profile.currentRank || 'Beginner').slice(0, 40),
+      currentStreak: Math.max(0, Math.floor(profile.currentStreak || 0)),
+      longestStreak: Math.max(0, Math.floor(profile.longestStreak || 0)),
+      lastStudyDate: profile.lastStudyDate || '',
+      totalGamesPlayed: Math.max(0, Math.floor(profile.totalGamesPlayed || 0)),
+      totalQuizzesCompleted: Math.max(0, Math.floor(profile.totalQuizzesCompleted || 0)),
+      totalChaptersCompleted: Math.max(0, Math.floor(profile.totalChaptersCompleted || 0)),
+      totalTutorSessions: Math.max(0, Math.floor(profile.totalTutorSessions || 0)),
+      totalRevisionsCompleted: Math.max(0, Math.floor(profile.totalRevisionsCompleted || 0)),
+      totalMathQuestionsSolved: Math.max(0, Math.floor(profile.totalMathQuestionsSolved || 0)),
+      totalScienceQuizzesCompleted: Math.max(0, Math.floor(profile.totalScienceQuizzesCompleted || 0)),
+      totalPracticeQuestionsSolved: Math.max(0, Math.floor(profile.totalPracticeQuestionsSolved || 0)),
+      totalStudyGoalsCompleted: Math.max(0, Math.floor(profile.totalStudyGoalsCompleted || 0)),
       leaderboardOptOut: Boolean(profile.leaderboardOptOut || profile.isDemoAccount),
       ...(profile.isDemoAccount ? { isDemoAccount: true } : {}),
       equippedCosmetics: profile.equippedCosmetics || {},
       ownedCosmetics: profile.ownedCosmetics || [],
       achievements: profile.achievements || [],
       missions: profile.missions || [],
+      completedAiTasks: profile.completedAiTasks || {},
       subjectStats: profile.subjectStats || {},
       examMockHistory: (profile.examMockHistory || []).slice(0, 30),
-      updatedAt: profile.updatedAt,
+      updatedAt: Math.floor(profile.updatedAt || Date.now()),
     };
 
     await setDoc(profileRef, firestoreProfilePayload, { merge: true });
 
+    // Also keep summary XP/Coins fields mirrored on users/{uid} for cross-device profile views
+    setDoc(
+      doc(db, 'users', profile.uid),
+      {
+        totalXP: firestoreProfilePayload.totalXP,
+        availableCoins: firestoreProfilePayload.availableCoins,
+        currentLevel: firestoreProfilePayload.currentLevel,
+        currentRank: firestoreProfilePayload.currentRank,
+        gamificationUpdatedAt: firestoreProfilePayload.updatedAt,
+      },
+      { merge: true }
+    ).catch(() => {});
+
+    // Secondary writes (transactions, achievements, missions, leaderboard) run in parallel without blocking primary XP/Coins save
+    const secondaryWrites: Promise<unknown>[] = [];
+
     if (transaction) {
       const txRef = doc(collection(db, 'gamification', profile.uid, 'transactions'), transaction.id);
-      await setDoc(txRef, {
-        ...transaction,
-        uid: profile.uid,
-      });
+      secondaryWrites.push(
+        setDoc(txRef, {
+          ...transaction,
+          uid: profile.uid,
+        }).catch(() => {})
+      );
     }
 
     if (newAchievements && newAchievements.length > 0) {
-      await Promise.all(
-        newAchievements.map((ach) =>
+      newAchievements.forEach((ach) => {
+        secondaryWrites.push(
           setDoc(
             doc(collection(db, 'gamification', profile.uid, 'achievements'), ach.achievementId),
             {
@@ -277,14 +329,14 @@ async function mirrorVerifiedStateToFirestore(
               uid: profile.uid,
             },
             { merge: true }
-          )
-        )
-      );
+          ).catch(() => {})
+        );
+      });
     }
 
     if (updatedMissions && updatedMissions.length > 0) {
-      await Promise.all(
-        updatedMissions.map((m) =>
+      updatedMissions.forEach((m) => {
+        secondaryWrites.push(
           setDoc(
             doc(collection(db, 'gamification', profile.uid, 'missions'), m.id),
             {
@@ -292,51 +344,58 @@ async function mirrorVerifiedStateToFirestore(
               uid: profile.uid,
             },
             { merge: true }
-          )
-        )
-      );
+          ).catch(() => {})
+        );
+      });
     }
 
-    // Privacy-safe leaderboard mirror (removes entry if opted out)
     const classPeriodKey = `class_${profile.classNumber}`;
     const classEntryRef = doc(db, 'leaderboards', classPeriodKey, 'entries', profile.uid);
     if (profile.leaderboardOptOut || profile.isDemoAccount) {
-      await deleteDoc(classEntryRef).catch(() => {});
-    } else {
+      secondaryWrites.push(deleteDoc(classEntryRef).catch(() => {}));
+    } else if (auth?.currentUser?.uid === profile.uid) {
       const statList = Object.values(profile.subjectStats || {});
       const totalQ = statList.reduce((acc, s) => acc + s.questionsAnswered, 0);
       const totalC = statList.reduce((acc, s) => acc + s.correctAnswers, 0);
       const avgAcc = totalQ > 0 ? Math.round((totalC / totalQ) * 100) : 0;
 
-      await setDoc(
-        classEntryRef,
-        {
-          uid: profile.uid,
-          displayName: profile.displayName,
-          classNumber: profile.classNumber,
-          board: profile.board,
-          totalXP: profile.totalXP,
-          currentLevel: profile.currentLevel,
-          currentRank: profile.currentRank,
-          quizzesCompleted: profile.totalQuizzesCompleted,
-          averageAccuracy: avgAcc,
-          equippedFrame: profile.equippedCosmetics?.profile_frame || '',
-          updatedAt: profile.updatedAt,
-        },
-        { merge: true }
+      secondaryWrites.push(
+        setDoc(
+          classEntryRef,
+          {
+            uid: profile.uid,
+            displayName: profile.displayName,
+            classNumber: profile.classNumber,
+            board: profile.board,
+            totalXP: firestoreProfilePayload.totalXP,
+            currentLevel: firestoreProfilePayload.currentLevel,
+            currentRank: firestoreProfilePayload.currentRank,
+            quizzesCompleted: firestoreProfilePayload.totalQuizzesCompleted,
+            averageAccuracy: avgAcc,
+            equippedFrame: profile.equippedCosmetics?.profile_frame || '',
+            updatedAt: firestoreProfilePayload.updatedAt,
+          },
+          { merge: true }
+        ).catch(() => {})
       );
     }
+
+    if (secondaryWrites.length > 0) {
+      await Promise.allSettled(secondaryWrites);
+    }
+    return true;
   } catch (err) {
     try {
       handleFirestoreError(err, OperationType.WRITE, `gamification/${profile.uid}`);
     } catch {
       // Never crash the learning UI if Firestore mirror fails transiently
     }
+    return false;
   }
 }
 
 async function mirrorInventoryItemToFirestore(uid: string, itemId: string, costCoins: number): Promise<void> {
-  if (!db || !isFirebaseOwner(uid)) return;
+  if (!db || !canSyncWithFirestore(uid)) return;
   try {
     await setDoc(
       doc(collection(db, 'gamification', uid, 'inventory'), itemId),
@@ -353,13 +412,37 @@ async function mirrorInventoryItemToFirestore(uid: string, itemId: string, costC
   }
 }
 
+function pickHigherSnapshot(
+  remote?: Partial<GamificationProfileState>,
+  local?: Partial<GamificationProfileState>
+): Partial<GamificationProfileState> | undefined {
+  if (!remote && !local) return undefined;
+  if (!remote) return local;
+  if (!local) return remote;
+  const mergedAi: Record<string, string[]> = { ...(local.completedAiTasks || {}) };
+  if (remote.completedAiTasks && typeof remote.completedAiTasks === 'object') {
+    for (const [k, list] of Object.entries(remote.completedAiTasks)) {
+      if (Array.isArray(list)) {
+        mergedAi[k] = Array.from(new Set([...(mergedAi[k] || []), ...list]));
+      }
+    }
+  }
+  return {
+    ...local,
+    ...remote,
+    totalXP: Math.max(Number(remote.totalXP || 0), Number(local.totalXP || 0)),
+    availableCoins: Math.max(Number(remote.availableCoins || 0), Number(local.availableCoins || 0)),
+    completedAiTasks: mergedAi,
+  };
+}
+
 export async function syncGamificationProfile(params: {
   uid: string;
   displayName?: string;
   grade?: string;
   board?: string;
 }): Promise<SyncProfileResponse> {
-  const existingSnapshot = await readFirestoreSnapshot(params.uid);
+  const existingSnapshot = await readFirestoreGamificationSnapshot(params.uid);
   const response = await apiJsonRequest<SyncProfileResponse>('/api/gamification/profile/sync', {
     method: 'POST',
     body: {
@@ -374,7 +457,7 @@ export async function syncGamificationProfile(params: {
   });
 
   if (response.profile) {
-    void mirrorVerifiedStateToFirestore(response.profile);
+    await saveGamificationStateToFirestore(response.profile);
   }
   return response;
 }
@@ -382,17 +465,22 @@ export async function syncGamificationProfile(params: {
 export async function submitLearningEvent(
   input: ClientLearningEventInput
 ): Promise<ClientLearningEventResponse> {
+  // Always merge the freshest Firestore snapshot so cross-device XP/Coins are never overwritten
+  const remoteSnapshot = await readFirestoreGamificationSnapshot(input.uid);
+  const existingSnapshot = pickHigherSnapshot(remoteSnapshot, input.existingSnapshot);
+
   const response = await apiJsonRequest<ClientLearningEventResponse>('/api/gamification/event', {
     method: 'POST',
     body: {
       ...input,
       dateKey: getLocalDateKey(),
       weekKey: getLocalWeekKey(),
+      existingSnapshot,
     },
   });
 
   if (response.profile && !response.duplicate) {
-    void mirrorVerifiedStateToFirestore(
+    await saveGamificationStateToFirestore(
       response.profile,
       response.transaction,
       response.unlockedAchievements,
@@ -416,9 +504,9 @@ export async function purchaseCosmeticItem(
   });
 
   if (response.profile) {
-    void mirrorVerifiedStateToFirestore(response.profile);
+    await saveGamificationStateToFirestore(response.profile);
     if (response.item) {
-      void mirrorInventoryItemToFirestore(uid, response.item.id, response.item.costCoins);
+      await mirrorInventoryItemToFirestore(uid, response.item.id, response.item.costCoins);
     }
   }
   return response;
@@ -438,7 +526,7 @@ export async function equipCosmeticItem(
   });
 
   if (response.profile) {
-    void mirrorVerifiedStateToFirestore(response.profile);
+    await saveGamificationStateToFirestore(response.profile);
   }
   return response;
 }
@@ -456,7 +544,7 @@ export async function updateLeaderboardPrivacy(
   });
 
   if (response.profile) {
-    void mirrorVerifiedStateToFirestore(response.profile);
+    await saveGamificationStateToFirestore(response.profile);
   }
   return response;
 }

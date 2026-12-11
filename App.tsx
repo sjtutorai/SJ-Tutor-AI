@@ -635,9 +635,32 @@ const App: React.FC = () => {
   const [userProfile, setUserProfile] =
     useState<UserProfile>(initialProfileState);
 
+  const [gamificationSettingsTick, setGamificationSettingsTick] = useState(0);
+
+  useEffect(() => {
+    const handleSettingsChangedForGamification = () => {
+      setGamificationSettingsTick((t) => t + 1);
+    };
+    window.addEventListener("settings-changed", handleSettingsChangedForGamification);
+    return () =>
+      window.removeEventListener("settings-changed", handleSettingsChangedForGamification);
+  }, []);
+
   // Keep centralized Gamification Engine synchronized with the active student's class, board & identity
   useEffect(() => {
+    void gamificationSettingsTick;
     if (!user?.uid) return;
+    const savedSettingsGrade = (SettingsService.getSettings().learning.grade || "").trim();
+    const profileSettingsGrade = (userProfile.userSettings?.learning?.grade || "").trim();
+    const profileGrade = (userProfile.grade || "").trim();
+    const cleanGrade = (val: string) => (val && val.toLowerCase() !== "none" ? val : "");
+    const resolvedGrade =
+      cleanGrade(savedSettingsGrade) ||
+      cleanGrade(profileSettingsGrade) ||
+      cleanGrade(profileGrade) ||
+      cleanGrade(formData.gradeClass || "") ||
+      "Class 10";
+
     syncStudentIdentity({
       uid: user.uid,
       displayName:
@@ -645,7 +668,7 @@ const App: React.FC = () => {
         userProfile.fullName ||
         user.displayName ||
         undefined,
-      grade: userProfile.grade || formData.gradeClass || "Class 10",
+      grade: resolvedGrade,
       board: userProfile.board || formData.board || "CBSE",
     });
   }, [
@@ -654,7 +677,11 @@ const App: React.FC = () => {
     userProfile.displayName,
     userProfile.fullName,
     userProfile.grade,
+    userProfile.userSettings?.learning?.grade,
     userProfile.board,
+    formData.gradeClass,
+    formData.board,
+    gamificationSettingsTick,
     syncStudentIdentity,
   ]);
 
@@ -3925,7 +3952,7 @@ const App: React.FC = () => {
   const renderContent = () => {
     if (quizNotFoundError) {
       return (
-        <div className="max-w-3xl mx-auto mt-20 text-center animate-in fade-in zoom-in-95 duration-500">
+        <div className="w-full min-w-0 max-w-3xl mx-auto mt-20 text-center animate-in fade-in zoom-in-95 duration-500">
           <div className="bg-white dark:bg-slate-800 p-10 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700">
             <div className="text-6xl mb-6 flex justify-center">
               <span role="img" aria-label="sad">😢</span>
@@ -3956,7 +3983,7 @@ const App: React.FC = () => {
 
       case AppMode.ID_CARD:
         return (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <IdCardView
               userProfile={userProfile}
               email={user?.email || "Guest User"}
@@ -4007,7 +4034,7 @@ const App: React.FC = () => {
           );
         }
         return (
-          <div className="max-w-4xl mx-auto pb-24 sm:pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-4xl mx-auto pb-24 sm:pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <InputForm
               data={formData}
               mode={AppMode.SUMMARY}
@@ -4089,7 +4116,7 @@ const App: React.FC = () => {
           );
         }
         return (
-          <div className="max-w-4xl mx-auto pb-24 sm:pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-4xl mx-auto pb-24 sm:pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <InputForm
               data={formData}
               mode={AppMode.HOMEWORK}
@@ -4203,7 +4230,7 @@ const App: React.FC = () => {
           );
         }
         return (
-          <div className="max-w-4xl mx-auto pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-4xl mx-auto pb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <InputForm
               data={formData}
               mode={AppMode.QUIZ}
@@ -4246,7 +4273,7 @@ const App: React.FC = () => {
 
       case AppMode.TUTOR:
         return (
-          <div className="w-full max-w-7xl mx-auto h-full min-h-0 flex-1 flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-7xl mx-auto h-full min-h-0 flex-1 flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
             <TutorChat
               key="tutor_chat_instance"
               onDeductCredit={deductCredit}
@@ -4358,7 +4385,7 @@ const App: React.FC = () => {
 
       case AppMode.NOTES:
         return (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <NotesView
               userId={user ? user.uid : null}
               onDeductCredit={deductCredit}
@@ -4370,7 +4397,7 @@ const App: React.FC = () => {
 
       case AppMode.PROFILE:
         return (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <ProfileView
               profile={userProfile}
               email={user?.email || "Guest"}
@@ -4385,7 +4412,7 @@ const App: React.FC = () => {
 
       case AppMode.SETTINGS:
         return (
-          <div className="w-full max-w-7xl mx-auto h-full flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-7xl mx-auto h-full flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
             <SettingsView
               userProfile={userProfile}
               uid={user?.uid}
@@ -4406,7 +4433,7 @@ const App: React.FC = () => {
 
       case AppMode.ABOUT:
         return (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <AboutView
               onNavigateToLegal={(legalMode) => setMode(legalMode as any)}
             />
@@ -4415,7 +4442,7 @@ const App: React.FC = () => {
 
       case AppMode.PRIVACY:
         return (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <PrivacyPolicyView onBack={() => {
               setMode(user ? AppMode.SETTINGS : AppMode.DASHBOARD);
               window.history.pushState({}, '', '/');
@@ -4425,7 +4452,7 @@ const App: React.FC = () => {
 
       case AppMode.TERMS:
         return (
-          <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <TermsOfServiceView onBack={() => {
               setMode(user ? AppMode.SETTINGS : AppMode.DASHBOARD);
               window.history.pushState({}, '', '/');
@@ -4435,14 +4462,14 @@ const App: React.FC = () => {
 
       case AppMode.NOTIFICATIONS:
         return (
-          <div className="max-w-6xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-6xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <NotificationsView onNavigateToGroupInvite={handleNavigateToGroupInvite} />
           </div>
         );
 
       case AppMode.GROUPS:
         return (
-          <div className="w-full h-full min-h-0 flex-1 flex flex-col max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 h-full min-h-0 flex-1 flex flex-col max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <GroupsView
               userProfile={userProfile}
               userUid={user ? user.uid : null}
@@ -4488,7 +4515,7 @@ const App: React.FC = () => {
 
       case AppMode.GROUP_INVITE:
         return (
-          <div className="w-full h-full min-h-0 flex-1 flex flex-col max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 h-full min-h-0 flex-1 flex flex-col max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             {pendingGroupInvite && user ? (
               <GroupInviteView
                 groupId={pendingGroupInvite.groupId}
@@ -4514,7 +4541,7 @@ const App: React.FC = () => {
 
       case AppMode.SHARED_CONTENT:
         return (
-          <div className="max-w-6xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 max-w-6xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
             <SharedContentView
               userId={user ? user.uid : null}
               onSelectSharedItem={(shareId) => setPublicShareId(shareId)}
@@ -5314,11 +5341,11 @@ const App: React.FC = () => {
 
         <div
           ref={mainScrollRef}
-          className={`flex-1 min-h-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-3 sm:p-5 lg:p-6 pb-24 md:pb-24 custom-scrollbar'}`}
+          className={`flex-1 min-h-0 w-full min-w-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 pb-24 md:pb-24 custom-scrollbar'}`}
         >
-          <div className="w-full h-full min-h-0 flex-1 flex flex-col max-w-[1600px] mx-auto">
-            <div style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
-              <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full min-w-0 h-full min-h-0 flex-1 flex flex-col max-w-[1600px] mx-auto">
+            <div className="w-full min-w-0" style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
+              <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                 <StudyTimerView 
                   userProfile={userProfile} 
                   userId={user ? user.uid : null} 
