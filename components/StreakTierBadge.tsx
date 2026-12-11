@@ -445,27 +445,29 @@ export const StreakTierIcon: React.FC<StreakTierIconProps> = ({
   };
 
   const renderIcon = () => {
+    const colorClass = /\btext-/.test(className) ? '' : tier.textColor;
+    const iconClass = `${currentSizeClass} ${colorClass} ${className}`.trim();
     switch (tier.iconType) {
       case 'sprout':
-        return <Sprout className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Sprout className={iconClass} />;
       case 'flame':
-        return <Flame className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Flame className={iconClass} />;
       case 'zap':
-        return <Zap className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Zap className={iconClass} />;
       case 'shield':
-        return <Shield className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Shield className={iconClass} />;
       case 'rocket':
-        return <Rocket className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Rocket className={iconClass} />;
       case 'gem':
-        return <Gem className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Gem className={iconClass} />;
       case 'crown':
-        return <Crown className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Crown className={iconClass} />;
       case 'star':
-        return <Star className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Star className={iconClass} />;
       case 'infinity':
-        return <InfinityIcon className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <InfinityIcon className={iconClass} />;
       default:
-        return <Flame className={`${currentSizeClass} ${tier.textColor} ${className}`} />;
+        return <Flame className={iconClass} />;
     }
   };
 

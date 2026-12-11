@@ -271,6 +271,152 @@ Return JSON array of objects with fields: title, subject, chapter, mode ("QUIZ" 
   }
 });
 
+// 8b. AI-powered Daily Study Tasks tailored to student's Class, Board & Subjects (with instant fallback)
+router.post('/ai-daily-tasks', async (req: Request, res: Response) => {
+  const body = req.body || {};
+  const classNumber = parseStudentClassNumber(String(body.grade || body.classNumber || '10'));
+  const board = typeof body.board === 'string' && body.board.trim() ? body.board.trim() : 'CBSE';
+  const subjects = Array.isArray(body.subjects) && body.subjects.length > 0
+    ? body.subjects.map((s: unknown) => String(s || '').trim()).filter(Boolean).slice(0, 5)
+    : [];
+  const adaptive = getClassAdaptiveProfile(String(classNumber), board);
+  const effectiveSubjects = subjects.length > 0 ? subjects : adaptive.recommendedSubjects.slice(0, 3);
+  const cfg = gamificationEngine.getConfig();
+  const dateKey = typeof body.dateKey === 'string' && body.dateKey.trim()
+    ? body.dateKey.trim().slice(0, 16)
+    : new Date().toISOString().slice(0, 10);
+
+  const fallbackTasks = (() => {
+    const findChapterForSubject = (subj: string, fallbackLabel: string) => {
+      const lower = subj.toLowerCase();
+      const match = adaptive.adaptiveChallenges.find(
+        (c) => c.subject.toLowerCase() === lower || c.subject.toLowerCase().includes(lower) || lower.includes(c.subject.toLowerCase())
+      );
+      return match?.chapter || fallbackLabel;
+    };
+
+    const s0 = effectiveSubjects[0] || 'Mathematics';
+    const s1 = effectiveSubjects[1] || 'Science';
+    const s2 = effectiveSubjects[2] || s0 || 'English';
+
+    return [
+    {
+      id: `ai_task_${dateKey}_1`,
+      title: `${s0} Core Practice Quiz`,
+      description: `Solve 5 Class ${classNumber} (${board}) concept questions in ${s0} to sharpen accuracy.`,
+      subject: s0,
+      chapter: findChapterForSubject(s0, 'Core Concepts'),
+      mode: 'QUIZ' as const,
+      difficulty: classNumber >= 10 ? 'Medium' as const : 'Easy' as const,
+      xpReward: cfg.studyGoalXp || 25,
+      coinReward: cfg.studyGoalCoins || 15,
+    },
+    {
+      id: `ai_task_${dateKey}_2`,
+      title: `AI Tutor Doubt Buster: ${s1}`,
+      description: `Ask SJ Tutor AI 2 deep conceptual questions on ${s1} for Class ${classNumber}.`,
+      subject: s1,
+      chapter: findChapterForSubject(s1, 'Key Principles'),
+      mode: 'TUTOR' as const,
+      difficulty: 'Medium' as const,
+      xpReward: cfg.studyGoalXp || 25,
+      coinReward: cfg.studyGoalCoins || 15,
+    },
+    {
+      id: `ai_task_${dateKey}_3`,
+      title: `Quick Chapter Summary & Revision`,
+      description: `Generate or review a crisp study summary for ${s2} (${board} Class ${classNumber}).`,
+      subject: s2,
+      chapter: findChapterForSubject(s2, 'Revision Notes'),
+      mode: 'SUMMARY' as const,
+      difficulty: 'Easy' as const,
+      xpReward: cfg.studyGoalXp || 25,
+      coinReward: cfg.studyGoalCoins || 15,
+    },
+  ];
+  })();
+
+  try {
+    const prompt = `You are SJ Tutor AI's Daily Study Task Planner for a Class ${classNumber} (${board}, ${adaptive.modeName}) student.
+Subjects: ${effectiveSubjects.join(', ')}.
+Date seed: ${dateKey}.
+
+Create 3 engaging, practical, curriculum-aligned Daily Study Tasks for today so the student can earn XP and points.
+Keep each title under 50 characters and description under 115 characters.
+Return ONLY a JSON array of 3 objects with fields:
+- title (string)
+- description (string)
+- subject (string)
+- chapter (string)
+- mode ("QUIZ" | "SUMMARY" | "TUTOR" | "NOTES")
+- difficulty ("Easy" | "Medium" | "Hard")`;
+
+    const generated = await serverGeminiKeyManager.executeWithRotation(
+      async (ai, model) => {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                  subject: { type: Type.STRING },
+                  chapter: { type: Type.STRING },
+                  mode: { type: Type.STRING },
+                  difficulty: { type: Type.STRING },
+                },
+                required: ['title', 'description', 'subject', 'chapter', 'mode', 'difficulty'],
+              },
+            },
+          },
+        });
+        const raw = response.text?.trim() || '[]';
+        return JSON.parse(raw);
+      },
+      undefined,
+      { attemptTimeoutMs: 14000, overallDeadlineMs: 22000 }
+    );
+
+    if (Array.isArray(generated) && generated.length > 0) {
+      const normalized = generated.slice(0, 3).map((item: any, idx: number) => {
+        const rawMode = String(item?.mode || 'QUIZ').toUpperCase();
+        const mode = (['QUIZ', 'SUMMARY', 'TUTOR', 'NOTES'].includes(rawMode) ? rawMode : 'QUIZ') as
+          | 'QUIZ'
+          | 'SUMMARY'
+          | 'TUTOR'
+          | 'NOTES';
+        const rawDiff = String(item?.difficulty || 'Medium');
+        const difficulty = (['Easy', 'Medium', 'Hard'].includes(rawDiff) ? rawDiff : 'Medium') as
+          | 'Easy'
+          | 'Medium'
+          | 'Hard';
+        return {
+          id: `ai_task_${dateKey}_${idx + 1}_${Math.random().toString(36).slice(2, 6)}`,
+          title: String(item?.title || fallbackTasks[idx]?.title || 'Daily Study Task').slice(0, 70),
+          description: String(item?.description || fallbackTasks[idx]?.description || '').slice(0, 140),
+          subject: String(item?.subject || effectiveSubjects[idx % effectiveSubjects.length] || 'General').slice(0, 40),
+          chapter: String(item?.chapter || 'Core Concepts').slice(0, 60),
+          mode,
+          difficulty,
+          xpReward: cfg.studyGoalXp || 25,
+          coinReward: cfg.studyGoalCoins || 15,
+        };
+      });
+
+      return res.json({ success: true, source: 'ai', tasks: normalized });
+    }
+  } catch (err) {
+    console.warn('[Gamification] Falling back to curriculum-aligned AI Daily Tasks:', err);
+  }
+
+  return res.json({ success: true, source: 'curriculum', tasks: fallbackTasks });
+});
+
 // 9. Admin Gamification Overview (strictly sjtutorai@gmail.com)
 router.get('/admin/overview', async (req: Request, res: Response) => {
   try {

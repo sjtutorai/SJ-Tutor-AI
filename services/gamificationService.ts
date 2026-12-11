@@ -87,6 +87,19 @@ export interface AdaptiveRecommendationItem {
   reason: string;
 }
 
+export interface AIDailyTaskItem {
+  id: string;
+  title: string;
+  description: string;
+  subject: string;
+  chapter: string;
+  mode: 'QUIZ' | 'SUMMARY' | 'TUTOR' | 'NOTES';
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  xpReward: number;
+  coinReward: number;
+  completed?: boolean;
+}
+
 export interface AdminGamificationOverview {
   config: RewardRuleConfig;
   achievements: AchievementDefinition[];
@@ -481,6 +494,30 @@ export async function fetchAdaptiveRecommendations(params: {
     body: params,
   });
   return response.recommendations || [];
+}
+
+export async function fetchAiDailyTasks(params: {
+  grade?: string;
+  classNumber?: StudentClassNumber;
+  board?: string;
+  subjects?: string[];
+  dateKey?: string;
+}): Promise<{ tasks: AIDailyTaskItem[]; source: 'ai' | 'curriculum' }> {
+  const response = await apiJsonRequest<{
+    success: boolean;
+    tasks: AIDailyTaskItem[];
+    source?: 'ai' | 'curriculum';
+  }>('/api/gamification/ai-daily-tasks', {
+    method: 'POST',
+    body: {
+      ...params,
+      dateKey: params.dateKey || getLocalDateKey(),
+    },
+  });
+  return {
+    tasks: Array.isArray(response.tasks) ? response.tasks : [],
+    source: response.source === 'ai' ? 'ai' : 'curriculum',
+  };
 }
 
 export async function fetchAdminGamificationOverview(): Promise<AdminGamificationOverview> {

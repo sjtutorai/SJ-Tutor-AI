@@ -22,6 +22,7 @@ import {
 import { auth } from '../firebaseConfig';
 import {
   AchievementDefinition,
+  buildMissionsForStudent,
   calculateLevelProgress,
   ClassAdaptiveProfile,
   COSMETIC_CATALOG,
@@ -33,9 +34,12 @@ import {
   GamificationProfileState,
   GamificationTransaction,
   getClassAdaptiveProfile,
+  getLocalDateKey,
+  getLocalWeekKey,
   INITIAL_ACHIEVEMENTS,
   LevelProgressInfo,
   MissionProgressItem,
+  parseStudentClassNumber,
   RewardRuleConfig,
   StudentClassNumber,
   UnlockedAchievementRecord,
@@ -226,7 +230,45 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (res.achievementsCatalog) setAchievementsCatalog(res.achievementsCatalog);
       if (res.cosmeticsCatalog) setCosmeticsCatalog(res.cosmeticsCatalog);
     } catch (err) {
-      console.warn('[GamificationContext] Profile sync failed:', err);
+      console.warn('[GamificationContext] Profile sync failed, using local fallback missions:', err);
+      setProfile((prev) => {
+        if (prev && prev.missions && prev.missions.length > 0) return prev;
+        const classNum = parseStudentClassNumber(identity.grade || '10');
+        const board = identity.board || 'CBSE';
+        const dateKey = getLocalDateKey();
+        const weekKey = getLocalWeekKey();
+        const level = calculateLevelProgress(prev?.totalXP || 0);
+        return {
+          uid: identity.uid,
+          displayName: identity.displayName || 'Scholar',
+          classNumber: classNum,
+          board,
+          totalXP: prev?.totalXP || 0,
+          availableCoins: prev?.availableCoins || 0,
+          currentLevel: level.level,
+          currentRank: level.rank,
+          currentStreak: prev?.currentStreak || 0,
+          longestStreak: prev?.longestStreak || 0,
+          lastStudyDate: prev?.lastStudyDate || dateKey,
+          totalGamesPlayed: prev?.totalGamesPlayed || 0,
+          totalQuizzesCompleted: prev?.totalQuizzesCompleted || 0,
+          totalChaptersCompleted: prev?.totalChaptersCompleted || 0,
+          totalTutorSessions: prev?.totalTutorSessions || 0,
+          totalRevisionsCompleted: prev?.totalRevisionsCompleted || 0,
+          totalMathQuestionsSolved: prev?.totalMathQuestionsSolved || 0,
+          totalScienceQuizzesCompleted: prev?.totalScienceQuizzesCompleted || 0,
+          totalPracticeQuestionsSolved: prev?.totalPracticeQuestionsSolved || 0,
+          totalStudyGoalsCompleted: prev?.totalStudyGoalsCompleted || 0,
+          leaderboardOptOut: Boolean(prev?.leaderboardOptOut),
+          equippedCosmetics: prev?.equippedCosmetics || {},
+          ownedCosmetics: prev?.ownedCosmetics || [],
+          achievements: prev?.achievements || [],
+          missions: buildMissionsForStudent(classNum, dateKey, weekKey, DEFAULT_REWARD_CONFIG),
+          subjectStats: prev?.subjectStats || {},
+          examMockHistory: prev?.examMockHistory || [],
+          updatedAt: Date.now(),
+        };
+      });
     } finally {
       setIsLoading(false);
     }

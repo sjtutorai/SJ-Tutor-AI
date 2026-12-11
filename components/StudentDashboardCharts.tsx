@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Target,
@@ -19,6 +20,7 @@ import {
   X,
   Zap,
   Trophy,
+  Flame,
 } from 'lucide-react';
 import { AppMode, HistoryItem, UserProfile } from '../types';
 import {
@@ -124,15 +126,41 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
     return () => window.clearInterval(timer);
   }, [currentStreak]);
 
+  const [clockTick, setClockTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setClockTick(Date.now());
+    }, 30000);
+    return () => window.clearInterval(interval);
+  }, []);
+
   const userTier = useMemo(() => getStreakTier(currentStreak), [currentStreak]);
   const tierProgress = useMemo(() => getStreakTierProgress(currentStreak), [currentStreak]);
-  const cycleProgress = useMemo(() => get24HourStreakProgress(streak), [streak]);
+  const cycleProgress = useMemo(() => {
+    void clockTick;
+    const mergedStreak = {
+      ...streak,
+      currentStreak,
+      highestStreak,
+      lastStudyDate: streak.lastStudyDate || userProfile.lastStudyDate || null,
+      lastStudyTimestamp: streak.lastStudyTimestamp || userProfile.lastStudyTimestamp || null,
+    };
+    return get24HourStreakProgress(mergedStreak);
+  }, [streak, currentStreak, highestStreak, userProfile.lastStudyDate, userProfile.lastStudyTimestamp, clockTick]);
 
   // Study Streak Board Level Modal State (streak icon & board always auto-sync to userTier)
   const [showBoardLevelsModal, setShowBoardLevelsModal] = useState(false);
   const [claimFeedback, setClaimFeedback] = useState<string | null>(null);
 
   const displayedTier: StreakTier = userTier;
+
+  const unclaimedMilestoneCount = useMemo(() => {
+    const claimed = streak.claimedMilestones || [];
+    return STREAK_MILESTONES.filter(
+      (m) => highestStreak >= m.days && !claimed.includes(m.days)
+    ).length;
+  }, [streak.claimedMilestones, highestStreak]);
 
   const dedupeGoals = (items: DailyGoalItem[]): DailyGoalItem[] => {
     const seen = new Set<string>();
@@ -446,11 +474,10 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Animated Multi-Level Study Streak Board Card */}
         <motion.div
-          layout
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className={`lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border-2 ${displayedTier.boardCardBorder} shadow-[0_8px_32px_-6px_rgba(37,99,235,0.14)] p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden transition-colors duration-500`}
+          className={`lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border-2 ${displayedTier.boardCardBorder} shadow-[0_8px_32px_-6px_rgba(37,99,235,0.14)] p-5 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden transition-colors duration-500`}
         >
           {/* Level-Adaptive Animated Background Wash & Floating Orbs */}
           <motion.div
@@ -593,11 +620,11 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                         </defs>
                       </svg>
                       <span className="absolute text-[10px] font-extrabold font-mono tabular-nums text-slate-800 dark:text-slate-100">
-                        {cycleProgress.progressPercent}%
+                        {Math.round(cycleProgress.progressPercent)}%
                       </span>
                     </div>
                     <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {cycleProgress.canClaim ? 'Ready!' : '24h Cycle'}
+                      {cycleProgress.canClaim ? 'Ready!' : cycleProgress.formattedRemaining}
                     </span>
                   </div>
                 </div>
@@ -643,6 +670,67 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   />
                 </motion.div>
               </div>
+            </div>
+          </div>
+
+          {/* 7-Day Study Streak Check-In Board Strip */}
+          <div className="relative z-10 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                7-Day Streak Check-In
+              </span>
+              {unclaimedMilestoneCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowBoardLevelsModal(true)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-gradient-to-r ${displayedTier.gradient} text-white text-[10px] font-extrabold shadow-xs hover:opacity-95 transition-opacity cursor-pointer`}
+                >
+                  <Trophy className="w-3 h-3" />
+                  <span>
+                    {unclaimedMilestoneCount}{' '}
+                    {unclaimedMilestoneCount === 1 ? 'Reward Ready' : 'Rewards Ready'}
+                  </span>
+                </button>
+              ) : (
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {weeklyActivity.filter((d) => d.studied).length}/7 active days
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+              {weeklyActivity.map((day) => (
+                <div
+                  key={day.dateStr}
+                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border transition-all ${
+                    day.studied
+                      ? `bg-gradient-to-b ${displayedTier.gradient} text-white border-transparent shadow-xs`
+                      : day.isToday
+                      ? 'bg-white/90 dark:bg-slate-800/90 border-amber-400 dark:border-amber-500/70 text-slate-700 dark:text-slate-200'
+                      : 'bg-slate-50/90 dark:bg-slate-800/50 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title={`${day.label} (${day.dateStr}): ${
+                    day.studied ? `${day.sessions} study session${day.sessions > 1 ? 's' : ''}` : 'No study yet'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-tight ${
+                      day.studied ? 'text-white/90' : ''
+                    }`}
+                  >
+                    {day.label.slice(0, 3)}
+                  </span>
+                  <div className="mt-1 flex items-center justify-center">
+                    {day.studied ? (
+                      <Flame className="w-3.5 h-3.5 text-white fill-white/80" />
+                    ) : day.isToday ? (
+                      <Clock className="w-3.5 h-3.5 text-amber-500" />
+                    ) : (
+                      <Circle className="w-3 h-3 opacity-45" />
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </motion.div>
@@ -1086,16 +1174,22 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
       </div>
 
       {/* FULL 9-LEVEL STUDY STREAK BOARD EXPLORER MODAL */}
-      <AnimatePresence>
-        {showBoardLevelsModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 18 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 18 }}
-              transition={{ duration: 0.22 }}
-              className="relative w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[90vh] flex flex-col"
-            >
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showBoardLevelsModal && (
+              <div
+                onClick={() => setShowBoardLevelsModal(false)}
+                className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm"
+              >
+                <motion.div
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, scale: 0.94, y: 18 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: 18 }}
+                  transition={{ duration: 0.22 }}
+                  className="relative w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[90vh] flex flex-col"
+                >
               {/* Modal Hero Header */}
               <div className={`relative p-5 sm:p-6 bg-gradient-to-r ${displayedTier.gradient} text-white shrink-0 overflow-hidden`}>
                 <motion.div
@@ -1265,10 +1359,12 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 };

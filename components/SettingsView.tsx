@@ -35,6 +35,7 @@ interface SettingsViewProps {
   devicesCount?: number;
   initialTab?: SettingsTab;
   openPinSetupTab?: 'twostep' | 'pin';
+  onSaveRedirect?: () => void;
 }
 
 type SettingsTab = 'account' | 'learning' | 'aiTutor' | 'chat' | 'calls' | 'notifications' | 'appearance' | 'privacy' | 'shortcuts' | 'system' | 'billing' | 'help';
@@ -51,6 +52,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
     devicesCount,
     initialTab,
     openPinSetupTab,
+    onSaveRedirect,
   } = props;
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'account');
   const [settings, setSettings] = useState<UserSettings>(() => {
@@ -326,6 +328,12 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
     
     setShowSaveSuccess(true);
     setTimeout(() => setShowSaveSuccess(false), 3000);
+
+    if (onSaveRedirect) {
+      window.setTimeout(() => {
+        onSaveRedirect();
+      }, 250);
+    }
   };
 
   const handleEmailChange = async () => {

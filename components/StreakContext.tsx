@@ -543,7 +543,8 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { success: false, creditsAdded: 0, message: 'Milestone already claimed.' };
       }
 
-      if ((streak.currentStreak || 0) < days) {
+      const bestQualifiedStreak = Math.max(streak.currentStreak || 0, streak.highestStreak || 0);
+      if (bestQualifiedStreak < days) {
         return { success: false, creditsAdded: 0, message: `Reach a ${days}-day streak first!` };
       }
 

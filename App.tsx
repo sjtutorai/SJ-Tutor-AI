@@ -565,6 +565,7 @@ const App: React.FC = () => {
     return true;
   });
   const sidebarNavRef = useRef<HTMLDivElement | null>(null);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isExpanded = isSidebarOpen || (isDesktopViewport && isSidebarHovered);
 
@@ -745,6 +746,21 @@ const App: React.FC = () => {
   const [sharedContent, setSharedContent] = useState<any | null>(null);
   const [isViewingShared, setIsViewingShared] = useState(false);
   const [isAddedSharedContent, setIsAddedSharedContent] = useState(false);
+
+  // Always start views (including Recent Quizzes / History views) at the top
+  useEffect(() => {
+    const resetScrollToTop = () => {
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = 0;
+      }
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+    };
+    resetScrollToTop();
+    const rafId = window.requestAnimationFrame(resetScrollToTop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [mode, dashboardView, currentHistoryId]);
 
   // Content States
   const [summaryContent, setSummaryContent] = useState(() => {
@@ -2287,6 +2303,12 @@ const App: React.FC = () => {
     };
     setUserProfile(fullSaved);
 
+    // Automatically redirect to Dashboard immediately after explicit Profile Save
+    if (redirectDashboard) {
+      navigateToMode(AppMode.DASHBOARD);
+      setShowAuthModal(false);
+    }
+
     const targetUid = user?.uid || newProfile.uid || newProfile.sjTutorId;
     if (targetUid) {
       try {
@@ -2304,12 +2326,6 @@ const App: React.FC = () => {
         console.warn("Could not update local session cache on profile save:", storageErr);
       }
       await saveProfileToFirestore(targetUid, fullSaved);
-    }
-    
-    // Automatically redirect to Dashboard after completing onboarding
-    if (newProfile.hasCompletedOnboarding && redirectDashboard) {
-       setMode(AppMode.DASHBOARD);
-       setShowAuthModal(false);
     }
   };
 
@@ -3715,6 +3731,9 @@ const App: React.FC = () => {
                     return;
                   }
 
+                  if (mainScrollRef.current) {
+                    mainScrollRef.current.scrollTop = 0;
+                  }
                   if (card.id === AppMode.NOTES) {
                     setMode(AppMode.NOTES);
                   } else if (card.id === AppMode.GROUPS) {
@@ -4380,6 +4399,7 @@ const App: React.FC = () => {
               devicesCount={loggedInDevices.length}
               initialTab={settingsInitialTab}
               openPinSetupTab={settingsOpenPinTab}
+              onSaveRedirect={() => navigateToMode(AppMode.DASHBOARD)}
             />
           </div>
         );
@@ -5292,7 +5312,10 @@ const App: React.FC = () => {
           </div>
         </header>
 
-        <div className={`flex-1 min-h-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-3 sm:p-5 lg:p-6 pb-24 md:pb-24 custom-scrollbar'}`}>
+        <div
+          ref={mainScrollRef}
+          className={`flex-1 min-h-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-3 sm:p-5 lg:p-6 pb-24 md:pb-24 custom-scrollbar'}`}
+        >
           <div className="w-full h-full min-h-0 flex-1 flex flex-col max-w-[1600px] mx-auto">
             <div style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
               <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">

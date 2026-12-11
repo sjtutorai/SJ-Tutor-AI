@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Award,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronRight,
   Coins,
@@ -20,9 +21,17 @@ import { AppMode, UserProfile } from '../types';
 import { useGamification } from './GamificationContext';
 import {
   AdaptiveRecommendationItem,
+  AIDailyTaskItem,
   fetchAdaptiveRecommendations,
+  fetchAiDailyTasks,
 } from '../services/gamificationService';
-import { COSMETIC_CATALOG } from '../shared/gamificationConfig';
+import {
+  buildMissionsForStudent,
+  COSMETIC_CATALOG,
+  getLocalDateKey,
+  getLocalWeekKey,
+} from '../shared/gamificationConfig';
+import { safeLocalStorageSet } from '../utils/storageGuard';
 
 interface DashboardGamificationHubProps {
   userProfile: UserProfile;
@@ -35,18 +44,191 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   onNavigateMode,
   onQuickSubjectStudy,
 }) => {
-  const { profile, levelInfo, adaptiveProfile, isLoading } = useGamification();
+  const { profile, levelInfo, adaptiveProfile, config, isLoading, recordLearningEvent } = useGamification();
   const [missionTab, setMissionTab] = useState<'daily' | 'weekly'>('daily');
   const [aiRecs, setAiRecs] = useState<AdaptiveRecommendationItem[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
   const [recsError, setRecsError] = useState<string | null>(null);
 
-  const missions = useMemo(() => {
-    const all = profile?.missions || [];
-    return all.filter((m) => m.period === missionTab);
-  }, [profile?.missions, missionTab]);
+  const todayKey = getLocalDateKey();
+  const weekKey = getLocalWeekKey();
+  const taskOwnerKey = profile?.uid || userProfile.uid || 'guest';
+  const aiTasksStorageKey = `sjtutor_ai_daily_tasks_${taskOwnerKey}_${adaptiveProfile.classNumber}_${todayKey}`;
 
+  const [aiDailyTasks, setAiDailyTasks] = useState<AIDailyTaskItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(aiTasksStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage read error
+    }
+    return [];
+  });
+  const [loadingAiTasks, setLoadingAiTasks] = useState(false);
+  const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null);
+
+  // Hydrate or generate today's AI Daily Tasks automatically so Study Missions is always rich and actionable
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      const saved = localStorage.getItem(aiTasksStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setAiDailyTasks(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const loadInitialTasks = async () => {
+      setLoadingAiTasks(true);
+      try {
+        const subjects = Object.keys(profile?.subjectStats || {});
+        const { tasks } = await fetchAiDailyTasks({
+          grade: userProfile.grade || String(adaptiveProfile.classNumber),
+          classNumber: adaptiveProfile.classNumber,
+          board: userProfile.board || profile?.board || 'CBSE',
+          subjects: subjects.length > 0 ? subjects : adaptiveProfile.recommendedSubjects.slice(0, 3),
+          dateKey: todayKey,
+        });
+        if (!cancelled && tasks.length > 0) {
+          setAiDailyTasks(tasks);
+          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(tasks));
+        }
+      } catch {
+        // Fallback curriculum-aligned AI tasks if network is offline
+        if (!cancelled) {
+          const recSubjects = adaptiveProfile.recommendedSubjects;
+          const fallback: AIDailyTaskItem[] = [
+            {
+              id: `ai_local_${todayKey}_1`,
+              title: `${recSubjects[0] || 'Mathematics'} Practice Quiz`,
+              description: `Solve a quick Class ${adaptiveProfile.classNumber} quiz in ${recSubjects[0] || 'Mathematics'} to earn XP & Points.`,
+              subject: recSubjects[0] || 'Mathematics',
+              chapter: adaptiveProfile.adaptiveChallenges[0]?.chapter || 'Core Concepts',
+              mode: 'QUIZ',
+              difficulty: adaptiveProfile.classNumber >= 10 ? 'Medium' : 'Easy',
+              xpReward: config.studyGoalXp || 25,
+              coinReward: config.studyGoalCoins || 15,
+              completed: false,
+            },
+            {
+              id: `ai_local_${todayKey}_2`,
+              title: `AI Tutor Concept Check: ${recSubjects[1] || 'Science'}`,
+              description: `Clarify 2 key concepts with SJ Tutor AI in ${recSubjects[1] || 'Science'}.`,
+              subject: recSubjects[1] || 'Science',
+              chapter: adaptiveProfile.adaptiveChallenges[1]?.chapter || 'Key Principles',
+              mode: 'TUTOR',
+              difficulty: 'Medium',
+              xpReward: config.studyGoalXp || 25,
+              coinReward: config.studyGoalCoins || 15,
+              completed: false,
+            },
+            {
+              id: `ai_local_${todayKey}_3`,
+              title: `Chapter Summary & Key Notes`,
+              description: `Create a quick revision summary for ${recSubjects[2] || recSubjects[0] || 'English'}.`,
+              subject: recSubjects[2] || recSubjects[0] || 'English',
+              chapter: adaptiveProfile.adaptiveChallenges[2]?.chapter || 'Revision Notes',
+              mode: 'SUMMARY',
+              difficulty: 'Easy',
+              xpReward: config.studyGoalXp || 25,
+              coinReward: config.studyGoalCoins || 15,
+              completed: false,
+            },
+          ];
+          setAiDailyTasks(fallback);
+          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(fallback));
+        }
+      } finally {
+        if (!cancelled) setLoadingAiTasks(false);
+      }
+    };
+
+    void loadInitialTasks();
+    return () => {
+      cancelled = true;
+    };
+  }, [aiTasksStorageKey, adaptiveProfile, config.studyGoalCoins, config.studyGoalXp, profile?.board, profile?.subjectStats, todayKey, userProfile.board, userProfile.grade]);
+
+  const handleRefreshAiDailyTasks = async () => {
+    setLoadingAiTasks(true);
+    try {
+      const subjects = Object.keys(profile?.subjectStats || {});
+      const { tasks } = await fetchAiDailyTasks({
+        grade: userProfile.grade || String(adaptiveProfile.classNumber),
+        classNumber: adaptiveProfile.classNumber,
+        board: userProfile.board || profile?.board || 'CBSE',
+        subjects: subjects.length > 0 ? subjects : adaptiveProfile.recommendedSubjects.slice(0, 3),
+        dateKey: `${todayKey}_${Date.now().toString(36).slice(-3)}`,
+      });
+      if (tasks.length > 0) {
+        setAiDailyTasks(tasks);
+        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(tasks));
+      }
+    } catch {
+      // keep existing tasks
+    } finally {
+      setLoadingAiTasks(false);
+    }
+  };
+
+  const handleCompleteAiDailyTask = async (task: AIDailyTaskItem) => {
+    if (task.completed || claimingTaskId) return;
+    setClaimingTaskId(task.id);
+    try {
+      await recordLearningEvent({
+        activityType: 'study_goal',
+        idempotencyKey: `ai_daily_task_${taskOwnerKey}_${todayKey}_${task.id}`,
+        goalId: task.id,
+        goalTitle: task.title,
+        subject: task.subject,
+        chapter: task.chapter,
+      });
+      const updated = aiDailyTasks.map((t) =>
+        t.id === task.id ? { ...t, completed: true } : t
+      );
+      setAiDailyTasks(updated);
+      safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(updated));
+    } finally {
+      setClaimingTaskId(null);
+    }
+  };
+
+  const handleLaunchAiDailyTask = (task: AIDailyTaskItem) => {
+    if (task.mode === 'NOTES') {
+      onNavigateMode(AppMode.NOTES);
+      return;
+    }
+    const targetMode =
+      task.mode === 'SUMMARY'
+        ? AppMode.SUMMARY
+        : task.mode === 'TUTOR'
+        ? AppMode.TUTOR
+        : AppMode.QUIZ;
+    onQuickSubjectStudy(task.subject, targetMode, task.chapter, task.difficulty);
+  };
+
+  const fallbackMissions = useMemo(
+    () => buildMissionsForStudent(adaptiveProfile.classNumber, todayKey, weekKey, config),
+    [adaptiveProfile.classNumber, todayKey, weekKey, config]
+  );
+
+  const missions = useMemo(() => {
+    const source = profile?.missions && profile.missions.length > 0 ? profile.missions : fallbackMissions;
+    return source.filter((m) => m.period === missionTab);
+  }, [profile?.missions, fallbackMissions, missionTab]);
+
+  const completedAiTasksCount = aiDailyTasks.filter((t) => t.completed).length;
   const completedMissionCount = missions.filter((m) => m.completed).length;
+  const totalDisplayedTasks = missionTab === 'daily' ? aiDailyTasks.length + missions.length : missions.length;
+  const totalCompletedTasks = missionTab === 'daily' ? completedAiTasksCount + completedMissionCount : completedMissionCount;
 
   const equippedDashboardAccent = useMemo(() => {
     const id = profile?.equippedCosmetics?.dashboard_appearance;
@@ -267,38 +449,136 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                 </h3>
               </div>
 
-              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
-                <button
-                  type="button"
-                  onClick={() => setMissionTab('daily')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                    missionTab === 'daily'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Daily
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMissionTab('weekly')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                    missionTab === 'weekly'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Weekly
-                </button>
+              <div className="flex items-center gap-2">
+                {missionTab === 'daily' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshAiDailyTasks()}
+                    disabled={loadingAiTasks}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                    title="Generate fresh AI Daily Tasks for your class"
+                  >
+                    <Sparkles className={`w-3 h-3 ${loadingAiTasks ? 'animate-spin' : ''}`} />
+                    <span>{loadingAiTasks ? 'Generating...' : 'AI Tasks'}</span>
+                  </button>
+                )}
+                <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setMissionTab('daily')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      missionTab === 'daily'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Daily
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMissionTab('weekly')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      missionTab === 'weekly'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Weekly
+                  </button>
+                </div>
               </div>
             </div>
 
-            {isLoading && missions.length === 0 ? (
+            {isLoading && missions.length === 0 && aiDailyTasks.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 Loading your Class {adaptiveProfile.classNumber} missions...
               </div>
             ) : (
               <div className="space-y-3">
+                {/* AI-Generated Daily Tasks for instant XP & Points */}
+                {missionTab === 'daily' && aiDailyTasks.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 px-0.5">
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        AI Daily Tasks (Class {adaptiveProfile.classNumber})
+                      </span>
+                      <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                        Earn XP &amp; Points
+                      </span>
+                    </div>
+                    {aiDailyTasks.map((task) => {
+                      const isClaiming = claimingTaskId === task.id;
+                      return (
+                        <div
+                          key={task.id}
+                          className={`p-3.5 rounded-xl border transition-colors ${
+                            task.completed
+                              ? 'bg-emerald-50/75 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/60'
+                              : 'bg-indigo-50/45 dark:bg-indigo-950/20 border-indigo-200/75 dark:border-indigo-900/50'
+                          }`}
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                {task.completed ? (
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                )}
+                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {task.title}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                                {task.description}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums font-bold">
+                                <span className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-sans text-[10px]">
+                                  {task.subject}
+                                </span>
+                                <span className="text-indigo-600 dark:text-indigo-400">
+                                  +{task.xpReward} XP
+                                </span>
+                                <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
+                                  <Coins className="w-3 h-3" />+{task.coinReward} Pts
+                                </span>
+                              </div>
+                            </div>
+
+                            {!task.completed ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleLaunchAiDailyTask(task)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-[11px] font-bold text-indigo-600 dark:text-indigo-300 transition-colors whitespace-nowrap cursor-pointer"
+                                >
+                                  Start
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isClaiming}
+                                  onClick={() => void handleCompleteAiDailyTask(task)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  <span>{isClaiming ? 'Saving...' : 'Claim XP'}</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Earned!
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Auto-tracked Study Missions */}
                 {missions.map((mission) => {
                   const pct = Math.min(
                     100,
@@ -345,8 +625,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                         )}
                       </div>
 
-                      <div className="mt-2.5 flex items-center gap-3">
-                        <div className="flex-1 h-2 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                        <div className="flex-1 min-w-[90px] h-2 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
                           <div
                             style={{ width: `${pct}%` }}
                             className={`h-full rounded-full transition-all duration-500 ${
@@ -362,6 +642,9 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                         <span className="text-[11px] font-mono tabular-nums font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
                           +{mission.xpReward} XP
                         </span>
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                          <Coins className="w-3 h-3" />+{mission.coinReward} Pts
+                        </span>
                       </div>
                     </div>
                   );
@@ -370,11 +653,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
             )}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span className="font-mono tabular-nums font-semibold">
-              {completedMissionCount}/{missions.length} {missionTab} missions completed
+              {totalCompletedTasks}/{totalDisplayedTasks} {missionTab} missions completed
             </span>
-            <span>Auto-tracked from real study sessions</span>
+            <span>Rewards XP &amp; Points automatically</span>
           </div>
         </div>
 
