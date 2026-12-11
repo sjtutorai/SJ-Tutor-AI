@@ -209,7 +209,7 @@ export class DeviceService {
   }
 
   /**
-   * Start periodic heartbeat to update lastActive timestamp (quota-friendly: 15m, visible tab only).
+   * Start periodic heartbeat to update lastActive timestamp.
    */
   static startHeartbeat(userId: string, deviceId: string) {
     if (this.heartbeatInterval) {
@@ -222,12 +222,6 @@ export class DeviceService {
           this.stopHeartbeat();
           return;
         }
-        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-          return;
-        }
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          return;
-        }
         const deviceRef = doc(db, "users", userId, "devices", deviceId);
         await updateDoc(deviceRef, {
           lastActive: Date.now(),
@@ -236,7 +230,7 @@ export class DeviceService {
       } catch (err) {
         console.warn("[DeviceService] Heartbeat notice:", err);
       }
-    }, 15 * 60 * 1000); // 15 minutes
+    }, 2 * 60 * 1000); // 2 minutes
   }
 
   static stopHeartbeat() {

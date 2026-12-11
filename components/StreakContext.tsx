@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { 
   doc, 
   getDoc, 
@@ -332,8 +332,6 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  const bootstrappedStreakUidRef = useRef<Set<string>>(new Set());
-
   // Listen / Fetch streak in real-time for logged in user
   useEffect(() => {
     if (!currentUser) {
@@ -367,9 +365,8 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } catch {
             // ignore
           }
-        } else if (!bootstrappedStreakUidRef.current.has(currentUser.uid)) {
-          bootstrappedStreakUidRef.current.add(currentUser.uid);
-          // Check user document for existing streak or initialize once per UID
+        } else {
+          // Check user document for existing streak or initialize
           try {
             const userSnap = await getDoc(doc(db, 'users', currentUser.uid));
             const userData = userSnap.exists() ? userSnap.data() : null;
@@ -392,9 +389,7 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               updatedAt: Date.now(),
             };
 
-            if (auth.currentUser?.uid === currentUser.uid) {
-              await setDoc(streakDocRef, newStreakDoc, { merge: true });
-            }
+            await setDoc(streakDocRef, newStreakDoc, { merge: true });
             setStreak(newStreakDoc);
           } catch (err) {
             console.warn('Error bootstrapping streak doc:', err);

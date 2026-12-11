@@ -386,7 +386,7 @@ const InputForm: React.FC<InputFormProps> = ({
         >
           <BookOpen className="w-4 h-4 text-primary-600" />
           {mode === AppMode.HOMEWORK
-            ? 'Homework Checker'
+            ? 'Homework Solver'
             : mode === AppMode.QUIZ
             ? 'Quiz Creator — Study Details'
             : 'Summary Creator — Study Details'}
@@ -425,9 +425,6 @@ const InputForm: React.FC<InputFormProps> = ({
 
       {mode === AppMode.HOMEWORK && (
         <div className="mb-6 space-y-4">
-          <div className="p-3 bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/50 rounded-xl text-xs text-indigo-900 dark:text-indigo-200 leading-relaxed">
-            <span className="font-bold">Homework Checker Mode:</span> SJ Tutor AI checks whether your attempted answer is <span className="font-semibold">Correct or Wrong</span> and explains the exact right answer — it does not write homework from scratch. Enter both the question and your answer (or upload a photo of your completed work).
-          </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             <AnimatePresence initial={false}>
               {homeworkFiles.map((file, idx) => {
@@ -471,8 +468,8 @@ const InputForm: React.FC<InputFormProps> = ({
               <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-full flex items-center justify-center shadow-sm mb-2 group-hover:scale-110 transition-transform">
                 <FileUp className="w-5 h-5 text-slate-400 group-hover:text-primary-500" />
               </div>
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">Upload Work</span>
-              <span className="text-[8px] text-slate-400 text-center mt-0.5 leading-tight">PHOTO OF YOUR ANSWERS, PDF, DOCS</span>
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">Upload Files</span>
+              <span className="text-[8px] text-slate-400 text-center mt-0.5 leading-tight">PDF, DOCS, SHEETS, PHOTO, TEXT</span>
             </motion.button>
           </div>
 
@@ -499,7 +496,7 @@ const InputForm: React.FC<InputFormProps> = ({
             className="space-y-1"
           >
             <div className="flex justify-between items-center">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Question & Your Attempted Answer</label>
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Homework Text / Questions</label>
               <button
                 type="button"
                 onClick={toggleVoiceInput}
@@ -519,8 +516,8 @@ const InputForm: React.FC<InputFormProps> = ({
             <textarea
               value={data.homeworkQuery || ''}
               onChange={(e) => onChange('homeworkQuery', e.target.value)}
-              placeholder={"Q: Who is the Prime Minister of India?\nA: Draupadi Murmu\n\nEnter both the question and your attempted answer (or upload a photo of your written work) so SJ Tutor AI can check if it is correct or wrong."}
-              className="w-full p-4 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all duration-300 text-slate-900 text-sm min-h-[112px] focus:min-h-[156px] resize-none"
+              placeholder="Type your questions here, or let the AI analyze the files above..."
+              className="w-full p-4 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all duration-300 text-slate-900 text-sm min-h-[100px] focus:min-h-[148px] resize-none"
             />
           </motion.div>
 

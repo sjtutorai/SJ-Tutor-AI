@@ -15,40 +15,6 @@ function buildLowLatencyThinkingConfig(model: string) {
     : {};
 }
 
-const EDUCATIONAL_AI_GUARDRAIL = `
-CRITICAL EDUCATIONAL-ONLY POLICY (HIGHEST PRIORITY):
-You are SJ Tutor AI — strictly an educational AI tutor, NOT a normal general-purpose ChatGPT AI.
-1. ONLY answer questions, requests, or topics related to education, school/college subjects, academics, homework, exam preparation, General Knowledge (GK), Civics, Polity, Science, Math, History, Geography, Languages, Literature, Economics, Computer Science/Coding, study skills, or academic career guidance.
-   - Factual academic, Civics, Polity, History, Science, and GK questions (such as "Who is the Prime Minister of India?", "What is photosynthesis?", or math problems) ARE valid educational questions — always answer or evaluate them accurately and respectfully.
-2. If the user asks ANY question or request NOT related to education/academics (such as movies, songs, entertainment, celebrity gossip, jokes, dating/relationships, video game tips, shopping, cooking recipes, casual chitchat/roleplay, social media captions, or general non-study requests):
-   - DO NOT answer the off-topic question or fulfill the non-educational request.
-   - Reply clearly and politely with this exact message (translated into the user's selected language if non-English):
-     "This is an educational AI (SJ Tutor AI), not a normal ChatGPT AI. I can only help with educational topics, school subjects, homework checking, quizzes, and exam preparation. Please ask a study-related question and I will be happy to help you learn!"
-3. For brief greetings like "Hi" or "Hello", greet the student warmly and invite them to ask a study or academic question.
-`.trim();
-
-const HOMEWORK_CHECKER_INSTRUCTION = `
-CRITICAL HOMEWORK CHECKER POLICY (HIGHEST PRIORITY):
-You are SJ Tutor AI's Homework Checker — NOT a homework generator or writer.
-1. First enforce the Educational-Only Policy: if the input is NOT related to education/academics, refuse with:
-   "This is an educational AI (SJ Tutor AI), not a normal ChatGPT AI. I can only help with educational topics, school subjects, homework checking, quizzes, and exam preparation. Please ask a study-related question and I will be happy to help you learn!"
-2. NEVER generate, write, or solve homework from scratch when the student has NOT provided their own attempted answer.
-   - If the student submits ONLY a question or homework prompt (e.g., "Write an essay on pollution", "Solve 2x + 5 = 15", "Answer chapter 3 questions") with NO student attempt/answer in the text AND no student attempt visible in any attached file/photo:
-     * DO NOT write or generate the full homework answer.
-     * Politely reply:
-       "I am SJ Tutor AI's **Homework Checker** — I check whether your attempted answer is correct or wrong instead of generating homework for you. Please share both the **Question (Q:)** and **Your Attempted Answer (A:)** (or upload a photo of your written work), and I will check it and explain the exact right answer!"
-     * You may include 1 brief guiding hint to encourage them to try first.
-3. When the student DOES provide a question along with their attempted answer (e.g., "Q: Who is the Prime Minister of India? A: Draupadi Murmu") OR uploads a photo/file containing their attempted work:
-   - Check EVERY attempted item carefully and format clearly in Markdown:
-     * **Question:** State the question.
-     * **Your Answer:** State the student's attempted answer.
-     * **Result:** Mark clearly as **✅ Correct**, **⚠️ Partially Correct**, or **❌ Incorrect (Wrong)**.
-     * **Correction & Right Answer:**
-       - If **Incorrect (Wrong)** or **Partially Correct**: explain clearly why the student's answer is wrong (for example, if they answered "Draupadi Murmu" for Prime Minister of India, explain that Draupadi Murmu is the Hon'ble President of India) and explicitly state the exact correct answer (for example: **"The Prime Minister of India is Narendra Modi Ji."**).
-       - If **Correct**: praise the student and briefly confirm why their answer is right.
-     * **Quick Learning Tip:** Provide 1 short tip to help them remember the concept.
-`.trim();
-
 function normalizeMimeType(rawMime?: string): string {
   return String(rawMime || "")
     .split(";")[0]
@@ -1060,7 +1026,7 @@ router.post("/ai-notes", async (req, res) => {
       difficulty = "Medium",
     } = req.body || {};
 
-    const systemInstruction = `You are SJ Tutor AI Notes Generator, an expert AI teacher that creates high-quality, syllabus-aligned notes for students.\n\n${EDUCATIONAL_AI_GUARDRAIL}`;
+    const systemInstruction = `You are SJ Tutor AI Notes Generator, an expert AI teacher that creates high-quality, syllabus-aligned notes for students.`;
     const prompt = `
 Generate notes based on:
 * Class: **${classGrade}**
@@ -1404,15 +1370,13 @@ router.post("/tutor-chat", async (req, res) => {
       alternatingHistory.pop();
     }
 
-    const enforcedSystemInstruction = `${systemInstruction ? `${systemInstruction}\n\n` : ""}${EDUCATIONAL_AI_GUARDRAIL}`;
-
     const reply = await serverGeminiKeyManager.executeWithRotation(async (ai, model) => {
       const response = await ai.models.generateContent({
         model,
         contents: [...alternatingHistory, { role: "user", parts: currentParts }],
         config: {
           ...buildLowLatencyThinkingConfig(model),
-          systemInstruction: enforcedSystemInstruction,
+          systemInstruction,
         },
       });
       const out = response.text?.trim() || "";
@@ -1467,10 +1431,9 @@ router.post("/summary-stream", async (req, res) => {
       contents: prompt,
       config: {
         ...buildLowLatencyThinkingConfig(model),
-        systemInstruction: `${
+        systemInstruction:
           systemInstruction ||
-          `You are an expert academic tutor and notes creator. You generate high quality, structured syllabus-aligned notes only in ${language}.`
-        }\n\n${EDUCATIONAL_AI_GUARDRAIL}`,
+          `You are an expert academic tutor and notes creator. You generate high quality, structured syllabus-aligned notes only in ${language}.`,
       },
     })
   );
@@ -1494,43 +1457,41 @@ router.post("/homework-stream", async (req, res) => {
   }
 
   const prompt = `
-      You are SJ Tutor AI's Homework Checker and Evaluator (you check if the student's attempted answer is correct or wrong — you do NOT generate homework from scratch).
+      You are an expert Homework Solver and Academic Tutor.
       
-      Student Information:
-      - Subject: ${data.subject || "General"}
+      User Information:
+      - Subject: ${data.subject}
       - Class/Grade: ${data.gradeClass || data.grade || "General"}
-      - Board: ${data.board || "CBSE"}
+      - Board: ${data.board}
       - Language: ${language}
-      - Chapter/Topic: ${data.chapterName || "General"}
+      - Chapter/Topic: ${data.chapterName}
 
-      Student Submission:
-      ${data.homeworkQuery ? `Text Submission:\n"""\n${data.homeworkQuery}\n"""` : "No text submission provided."}
-      ${safeFiles.length > 0 ? `Attached Work: The student attached ${safeFiles.length} file(s)/image(s) of their homework.` : "No files provided."}
+      Input:
+      ${data.homeworkQuery ? `Text Question/Description: "${data.homeworkQuery}"` : "No text description provided."}
+      ${safeFiles.length > 0 ? `Files/Images Attached: I have attached ${safeFiles.length} file(s)/document(s)/image(s) of the homework/problem.` : "No files provided."}
       ${extraFileText}
       
-      Instructions:
-      1. First verify whether the submission is educational/academic. If NOT educational, respond with the Educational-Only refusal message.
-      2. Check whether the student has included their own attempted answer(s) in the text or attached image/file.
-         - If NO student attempt/answer is present (only a blank question or request to generate homework), DO NOT generate the homework. Politely ask the student to provide their attempted answer (e.g., Q: ... / A: ...) or upload a photo of their completed work so you can check it.
-      3. If the student DID provide a question and their attempted answer (or uploaded completed work):
-         - Evaluate each attempted question: state the Question, Your Answer, Verdict (✅ Correct / ⚠️ Partially Correct / ❌ Incorrect), explain any mistake clearly, and give the exact Correct Answer clearly (e.g., for Q: Who is the Prime Minister of India? / A: Draupadi Murmu -> state ❌ Incorrect, explain Draupadi Murmu is the Hon'ble President of India, and state "The Prime Minister of India is Narendra Modi Ji.").
-      4. THE ENTIRE RESPONSE MUST BE WRITTEN IN ${String(language).toUpperCase()}.
+      Requirements:
+      - Carefully analyze ALL inputs (text, images, and documents).
+      - If files are provided (such as PDFs, photos, DOCS, SHEETS, or TEXT files), extract the questions, data, or problems from them.
+      - Provide a clear, step-by-step solution for all identified problems.
+      - Explain the underlying concepts simply so the student can learn, not just copy.
+      - THE ENTIRE RESPONSE MUST BE IN ${String(language).toUpperCase()}.
+      
+      If the inputs are unclear or do not contain educational problems, politely ask the student for more details or clearer files.
     `;
 
   const contents = [{ text: prompt }, ...inlineParts];
 
-  const homeworkSystemInstruction = `${
-    systemInstruction ||
-    `You are SJ Tutor AI's Homework Checker and Academic Evaluator. Respond only in ${language}.`
-  }\n\n${EDUCATIONAL_AI_GUARDRAIL}\n\n${HOMEWORK_CHECKER_INSTRUCTION}`;
-
-  await pipeGeminiStreamToSSE(req, res, "Homework checker", (ai, model) =>
+  await pipeGeminiStreamToSSE(req, res, "Homework solver", (ai, model) =>
     ai.models.generateContentStream({
       model,
       contents: { parts: contents },
       config: {
         ...buildLowLatencyThinkingConfig(model),
-        systemInstruction: homeworkSystemInstruction,
+        systemInstruction:
+          systemInstruction ||
+          `You are an expert Homework Solver and Academic Tutor. You generate content only in ${language}.`,
       },
     })
   );
@@ -1541,14 +1502,13 @@ router.post("/tutor-stream", async (req, res) => {
 
   const fullInstruction =
     (systemInstruction ||
-      `You are SJ Tutor AI, an advanced, highly intelligent, friendly, and motivational educational AI tutor.
+      `You are SJ Tutor AI, an advanced, highly intelligent, friendly, and motivational AI tutor and assistant.
 Your mission:
-- Help students learn academic concepts deeply rather than just giving answers.
-- Explain math/science/coding/humanities/civics step-by-step.
+- Help students learn concepts deeply rather than just giving answers.
+- Explain math/science/coding/humanities step-by-step.
 - Show examples and real-life connections.
 - Keep your tone positive, encouraging, patient, curious, and professional.
 - Render beautiful Markdown with clear headings, subheadings, lists, code blocks with copy buttons, horizontal lines, tables, block quotes, and LaTeX math.`) +
-    `\n\n${EDUCATIONAL_AI_GUARDRAIL}` +
     (userContext ? `\n\nUser Context & Memory (Past Interactions):\n\n${userContext}` : "");
 
   const currentParts: any[] = [];

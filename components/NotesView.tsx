@@ -19,12 +19,10 @@ import { ExportModal } from './ExportModal';
 import LoadingState from './LoadingState';
 import SmartTimetableGenerator from './SmartTimetableGenerator';
 import { 
-  saveNotesToFirestore,
-  saveNoteFoldersToFirestore,
-  saveRemindersToFirestore
+  saveNotesToFirestore, getNotesFromFirestore, 
+  saveNoteFoldersToFirestore, getNoteFoldersFromFirestore,
+  saveRemindersToFirestore, getRemindersFromFirestore
 } from '../utils/firebaseUtils';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db, auth } from '../firebaseConfig';
 import { useNotifications } from './NotificationContext';
 import { useGamification } from './GamificationContext';
 import { requestMicrophoneStream, VoiceDictationSession } from '../services/audioService';
@@ -85,50 +83,25 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   const [movingNoteId, setMovingNoteId] = useState<string | null>(null);
   const [editorFolderDropdownOpen, setEditorFolderDropdownOpen] = useState(false);
 
-  // AI Notes Generator Form States (prioritize Settings class & learning preferences)
-  const initialSettings = SettingsService.getSettings();
-  const [subjectInput, setSubjectInput] = useState(initialSettings.learning?.preferredSubject || 'Science');
-  const [classGradeInput, setClassGradeInput] = useState(
-    initialSettings.learning?.grade || userProfile?.grade || '10th Grade'
-  );
+  // AI Notes Generator Form States
+  const [subjectInput, setSubjectInput] = useState('Science');
+  const [classGradeInput, setClassGradeInput] = useState(userProfile?.grade || '10th Grade');
   const [boardInput, setBoardInput] = useState(userProfile?.board || 'CBSE');
-  const [languageInput, setLanguageInput] = useState(initialSettings.learning?.language || 'English');
+  const [languageInput, setLanguageInput] = useState('English');
   const [chapterNameInput, setChapterNameInput] = useState('');
   const [authorInput, setAuthorInput] = useState('');
   const [maxCharactersInput, setMaxCharactersInput] = useState(5000);
-  const [difficultyInput, setDifficultyInput] = useState<DifficultyLevel>(
-    initialSettings.learning?.difficulty || 'Medium'
-  );
+  const [difficultyInput, setDifficultyInput] = useState<DifficultyLevel>('Medium');
   const [targetFolderForAi, setTargetFolderForAi] = useState<string>('General Notes');
   const [isGeneratingNotes, setIsGeneratingNotes] = useState(false);
   const [isListeningChapter, setIsListeningChapter] = useState(false);
   const chapterVoiceSessionRef = useRef<VoiceDictationSession | null>(null);
 
-  // Sync grade & learning defaults from Settings (falling back to profile grade)
+  // Sync profile grade when non-premium
   useEffect(() => {
-    const syncLearningDefaults = () => {
-      try {
-        const settings = SettingsService.getSettings();
-        const resolvedGrade = (settings.learning?.grade || userProfile?.grade || '').trim();
-        if (resolvedGrade) {
-          setClassGradeInput(resolvedGrade);
-        }
-        if (settings.learning?.preferredSubject) {
-          setSubjectInput(settings.learning.preferredSubject);
-        }
-        if (settings.learning?.language) {
-          setLanguageInput(settings.learning.language);
-        }
-        if (settings.learning?.difficulty) {
-          setDifficultyInput(settings.learning.difficulty);
-        }
-      } catch (e) {
-        console.warn("Failed to load settings defaults for AI Notes form", e);
-      }
-    };
-    syncLearningDefaults();
-    window.addEventListener('settings-changed', syncLearningDefaults);
-    return () => window.removeEventListener('settings-changed', syncLearningDefaults);
+    if (!isPremium && userProfile?.grade) {
+      setClassGradeInput(userProfile.grade);
+    }
   }, [userProfile?.grade, isPremium]);
   
   // Reminders/Timetable
@@ -147,28 +120,33 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   const timerIntervalRef = useRef<any>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
-  // Cross-device Firestore sync guards: track last synced signatures so remote snapshots never write back
-  const notesHydratedUidRef = useRef<string | null>(null);
-  const lastSyncedNotesSigRef = useRef<string>('');
-  const lastSyncedRemindersSigRef = useRef<string>('');
-  const lastSyncedFoldersSigRef = useRef<string>('');
+  // Load defaults from Settings
+  useEffect(() => {
+    try {
+      const settings = SettingsService.getSettings();
+      if (settings) {
+        if (settings.learning?.preferredSubject) {
+          setSubjectInput(settings.learning.preferredSubject);
+        }
+        if (settings.learning?.language) {
+          setLanguageInput(settings.learning.language);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to load settings defaults for AI Notes form", e);
+    }
+  }, []);
 
-  // Load local cache & subscribe in real-time to Firestore for live cross-device sync
+  // Load / Persist Folders & Notes
   useEffect(() => {
     const key = userId || 'guest';
-    notesHydratedUidRef.current = null;
-    let initialNotes: NoteItem[] = [];
-    let initialFolders: NoteFolder[] = DEFAULT_NOTE_FOLDERS;
-    let initialReminders: ReminderItem[] = [];
-
     const savedNotes = localStorage.getItem(`notes_${key}`);
     const savedFolders = localStorage.getItem(`notes_folders_${key}`);
     const savedReminders = localStorage.getItem(`reminders_${key}`);
 
     if (savedNotes) {
       try {
-        const parsed = JSON.parse(savedNotes);
-        if (Array.isArray(parsed)) initialNotes = parsed;
+        setNotes(JSON.parse(savedNotes));
       } catch (e) {
         console.debug('Notes parse error:', e);
       }
@@ -178,95 +156,50 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
       try {
         const parsed = JSON.parse(savedFolders);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          initialFolders = parsed;
+          setFoldersList(parsed);
         }
       } catch (e) {
         console.debug('Folders parse error:', e);
       }
     }
 
-    if (savedReminders) {
-      try {
-        const parsed = JSON.parse(savedReminders);
-        if (Array.isArray(parsed)) initialReminders = parsed;
-      } catch (e) {
-        console.debug('Reminders parse error:', e);
-      }
-    }
+    if (savedReminders) setReminders(JSON.parse(savedReminders));
 
-    lastSyncedNotesSigRef.current = JSON.stringify(initialNotes);
-    lastSyncedFoldersSigRef.current = JSON.stringify(initialFolders);
-    lastSyncedRemindersSigRef.current = JSON.stringify(initialReminders);
-
-    setNotes(initialNotes);
-    setFoldersList(initialFolders);
-    setReminders(initialReminders);
-    notesHydratedUidRef.current = key;
-
-    if (!userId || userId === 'guest') {
-      return;
-    }
-
-    // Wait for authenticated session matching userId before attaching listeners
-    if (auth.currentUser && auth.currentUser.uid !== userId) {
-      return;
-    }
-
-    const unsubNotes = onSnapshot(
-      doc(db, 'users', userId, 'notes', 'all_notes'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        const remoteNotes = Array.isArray(data?.notes) ? (data.notes as NoteItem[]) : [];
-        const sig = JSON.stringify(remoteNotes);
-        if (sig !== lastSyncedNotesSigRef.current) {
-          lastSyncedNotesSigRef.current = sig;
-          setNotes(remoteNotes);
-          safeLocalStorageSet(`notes_${userId}`, sig);
+    if (userId && userId !== 'guest') {
+      getNotesFromFirestore(userId).then((firestoreNotes) => {
+        if (firestoreNotes && firestoreNotes.length > 0) {
+          setNotes(prev => {
+            const merged = [...firestoreNotes];
+            const localOnly = prev.filter(ln => !firestoreNotes.some(fn => fn.id === ln.id));
+            return [...localOnly, ...merged];
+          });
         }
-      },
-      (err) => console.debug('Notes snapshot notice:', err?.message || err)
-    );
+      });
 
-    const unsubFolders = onSnapshot(
-      doc(db, 'users', userId, 'notes', 'folders'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        const remoteFolders = Array.isArray(data?.folders) && data.folders.length > 0
-          ? (data.folders as NoteFolder[])
-          : DEFAULT_NOTE_FOLDERS;
-        const sig = JSON.stringify(remoteFolders);
-        if (sig !== lastSyncedFoldersSigRef.current) {
-          lastSyncedFoldersSigRef.current = sig;
-          setFoldersList(remoteFolders);
-          safeLocalStorageSet(`notes_folders_${userId}`, sig);
+      getNoteFoldersFromFirestore(userId).then((fsFolders) => {
+        if (fsFolders && fsFolders.length > 0) {
+          setFoldersList(prev => {
+            const merged = [...fsFolders];
+            prev.forEach(pf => {
+              if (!merged.some(mf => mf.id === pf.id || mf.name.toLowerCase() === pf.name.toLowerCase())) {
+                merged.push(pf);
+              }
+            });
+            return merged;
+          });
         }
-      },
-      (err) => console.debug('Folders snapshot notice:', err?.message || err)
-    );
+      });
 
-    const unsubReminders = onSnapshot(
-      doc(db, 'users', userId, 'notes', 'schedules'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        const remoteReminders = Array.isArray(data?.reminders) ? (data.reminders as ReminderItem[]) : [];
-        const sig = JSON.stringify(remoteReminders);
-        if (sig !== lastSyncedRemindersSigRef.current) {
-          lastSyncedRemindersSigRef.current = sig;
-          setReminders(remoteReminders);
-          safeLocalStorageSet(`reminders_${userId}`, sig);
+      getRemindersFromFirestore(userId).then((fsReminders) => {
+        if (fsReminders && fsReminders.length > 0) {
+          setReminders(prev => {
+            const merged = [...fsReminders];
+            const localOnly = prev.filter(lr => !fsReminders.some(fr => fr.id === lr.id));
+            return [...localOnly, ...merged];
+          });
         }
-      },
-      (err) => console.debug('Reminders snapshot notice:', err?.message || err)
-    );
-
-    return () => {
-      unsubNotes();
-      unsubFolders();
-      unsubReminders();
-    };
+      });
+    }
   }, [userId]);
 
   // Synchronize dynamic folders from notes
@@ -294,61 +227,27 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   const [revisionChecklist, setRevisionChecklist] = useState<Record<string, boolean[]>>({});
   const [claimedNoteRevisions, setClaimedNoteRevisions] = useState<Record<string, boolean>>({});
 
-  // Save notes changes (debounced + signature guarded so incoming snapshots never write back)
+  // Save notes & reminders changes
   useEffect(() => {
     const key = userId || 'guest';
-    if (notesHydratedUidRef.current !== key) return;
-    const sig = JSON.stringify(notes);
-    safeLocalStorageSet(`notes_${key}`, sig);
+    safeLocalStorageSet(`notes_${key}`, JSON.stringify(notes));
+    safeLocalStorageSet(`reminders_${key}`, JSON.stringify(reminders));
 
-    if (!userId || userId === 'guest') return;
-    if (sig === lastSyncedNotesSigRef.current) return;
-
-    const timer = setTimeout(() => {
-      if (auth.currentUser?.uid !== userId) return;
-      lastSyncedNotesSigRef.current = sig;
+    if (userId && userId !== 'guest' && notes.length > 0) {
       saveNotesToFirestore(userId, notes);
-    }, 1200);
-
-    return () => clearTimeout(timer);
-  }, [notes, userId]);
-
-  // Save reminders changes (debounced + signature guarded)
-  useEffect(() => {
-    const key = userId || 'guest';
-    if (notesHydratedUidRef.current !== key) return;
-    const sig = JSON.stringify(reminders);
-    safeLocalStorageSet(`reminders_${key}`, sig);
-
-    if (!userId || userId === 'guest') return;
-    if (sig === lastSyncedRemindersSigRef.current) return;
-
-    const timer = setTimeout(() => {
-      if (auth.currentUser?.uid !== userId) return;
-      lastSyncedRemindersSigRef.current = sig;
+    }
+    if (userId && userId !== 'guest' && reminders.length > 0) {
       saveRemindersToFirestore(userId, reminders);
-    }, 1200);
+    }
+  }, [notes, reminders, userId]);
 
-    return () => clearTimeout(timer);
-  }, [reminders, userId]);
-
-  // Save folders list changes (debounced + signature guarded)
+  // Save folders list changes
   useEffect(() => {
     const key = userId || 'guest';
-    if (notesHydratedUidRef.current !== key) return;
-    const sig = JSON.stringify(foldersList);
-    safeLocalStorageSet(`notes_folders_${key}`, sig);
-
-    if (!userId || userId === 'guest') return;
-    if (sig === lastSyncedFoldersSigRef.current) return;
-
-    const timer = setTimeout(() => {
-      if (auth.currentUser?.uid !== userId) return;
-      lastSyncedFoldersSigRef.current = sig;
+    safeLocalStorageSet(`notes_folders_${key}`, JSON.stringify(foldersList));
+    if (userId && userId !== 'guest' && foldersList.length > 0) {
       saveNoteFoldersToFirestore(userId, foldersList);
-    }, 1200);
-
-    return () => clearTimeout(timer);
+    }
   }, [foldersList, userId]);
 
   // Derived notes filtering
@@ -536,62 +435,15 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   };
 
   const handleFillSample = () => {
-    const settings = SettingsService.getSettings();
-    const settingsGrade = (settings.learning?.grade || userProfile?.grade || '10th Grade').trim();
-    const settingsSubject = (settings.learning?.preferredSubject || 'Science').trim();
-    const settingsLanguage = (settings.learning?.language || userProfile?.language || 'English').trim();
-    const settingsDifficulty = settings.learning?.difficulty || 'Medium';
-    const gradeMatch = settingsGrade.match(/\d+/);
-    const gradeNum = gradeMatch ? parseInt(gradeMatch[0], 10) : 10;
-    const subLower = settingsSubject.toLowerCase();
-
-    let chapter = 'Introduction to the Topic';
-    if (subLower.includes('science')) {
-      if (gradeNum <= 5) chapter = 'Plants and Animals Around Us';
-      else if (gradeNum === 6) chapter = 'Components of Food';
-      else if (gradeNum === 7) chapter = 'Nutrition in Plants';
-      else if (gradeNum === 8) chapter = 'Crop Production and Management';
-      else if (gradeNum === 9) chapter = 'Atoms and Molecules';
-      else if (gradeNum === 10) chapter = 'Chemical Reactions and Equations';
-      else if (gradeNum === 11) chapter = 'Thermodynamics and Chemical Equilibrium';
-      else chapter = 'Electrochemistry and Solutions';
-    } else if (subLower.includes('math')) {
-      if (gradeNum <= 5) chapter = 'Fractions and Decimals';
-      else if (gradeNum <= 7) chapter = 'Simple Equations and Integers';
-      else if (gradeNum === 8) chapter = 'Linear Equations in One Variable';
-      else if (gradeNum === 9) chapter = 'Polynomials and Triangles';
-      else if (gradeNum === 10) chapter = 'Quadratic Equations';
-      else if (gradeNum === 11) chapter = 'Limits and Derivatives';
-      else chapter = 'Integrals and Differential Equations';
-    } else if (subLower.includes('history') || subLower.includes('social')) {
-      if (gradeNum <= 6) chapter = 'Early Civilizations and Our Government';
-      else if (gradeNum <= 8) chapter = 'The Indian Constitution and Freedom Struggle';
-      else if (gradeNum === 9) chapter = 'The French Revolution';
-      else if (gradeNum === 10) chapter = 'Nationalism in India';
-      else chapter = 'Themes in Modern World History';
-    } else if (subLower.includes('physics')) {
-      chapter = gradeNum >= 11 ? 'Laws of Motion and Work-Energy' : 'Light — Reflection and Refraction';
-    } else if (subLower.includes('chemistry')) {
-      chapter = gradeNum >= 11 ? 'Structure of Atom and Bonding' : 'Carbon and its Compounds';
-    } else if (subLower.includes('biology')) {
-      chapter = gradeNum >= 11 ? 'Cell: The Unit of Life' : 'Life Processes';
-    } else if (subLower.includes('english')) {
-      chapter = gradeNum <= 8 ? 'Reading Comprehension and Grammar Essentials' : 'Prose, Poetry Analysis and Writing Skills';
-    } else if (subLower.includes('computer') || subLower.includes('coding')) {
-      chapter = gradeNum <= 8 ? 'Basics of Algorithms and Scratch' : 'Python Functions and Data Structures';
-    } else if (subLower.includes('geography')) {
-      chapter = gradeNum <= 8 ? 'Resources and Natural Environment' : 'Climate and Natural Vegetation';
-    }
-
-    setSubjectInput(settingsSubject);
-    setClassGradeInput(settingsGrade);
+    setSubjectInput('Science');
+    setClassGradeInput(userProfile?.grade || '10th Grade');
     setBoardInput(userProfile?.board || 'CBSE');
-    setLanguageInput(settingsLanguage);
-    setChapterNameInput(chapter);
+    setLanguageInput('English');
+    setChapterNameInput('Chemical Reactions and Equations');
     setAuthorInput('NCERT');
     setMaxCharactersInput(5000);
-    setDifficultyInput(settingsDifficulty);
-    setTargetFolderForAi(selectedFolder || 'General Notes');
+    setDifficultyInput('Medium');
+    setTargetFolderForAi(selectedFolder || 'Science & Lab');
   };
 
   const toggleChapterVoice = async () => {

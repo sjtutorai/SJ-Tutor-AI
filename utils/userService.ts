@@ -3,8 +3,6 @@ import { doc, getDoc, getDocFromCache, setDoc, serverTimestamp } from "firebase/
 import type { User } from "firebase/auth";
 
 export const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000; // 1 Year (365 days) in milliseconds
-const LOGIN_WRITE_THROTTLE_MS = 15 * 60 * 1000; // Avoid redundant lastLoginAt writes
-const lastLoginWriteAtByUid = new Map<string, number>();
 
 /**
  * Checks whether a Firebase User or Firestore profile belongs to a Google account login
@@ -339,56 +337,41 @@ export const getCurrentUserProfile = async (user: User) => {
           ? Math.max(activeGoogleOffer.credits, data.credits || activeGoogleOffer.credits)
           : (data.credits ?? 100);
 
-        // Background update login info at most once per 15 minutes (or immediately if plan/trial needs backfill)
+        // Background update login info without blocking profile return
         try {
-          const needsMembershipBackfill = Boolean(
-            membership && (data.planType !== membership.planType || (data.credits ?? 0) < membership.credits)
-          );
-          const needsGoogleOfferBackfill = Boolean(
-            activeGoogleOffer &&
-              (data.planType !== activeGoogleOffer.planType ||
-                (data.credits ?? 0) < activeGoogleOffer.credits ||
-                !data.isGoogleFreeYear)
-          );
-          const needsTrialBackfill = !data.trialStartDate;
-          const lastWrittenAt = lastLoginWriteAtByUid.get(user.uid) || 0;
-          const shouldWriteLoginStamp = Date.now() - lastWrittenAt >= LOGIN_WRITE_THROTTLE_MS;
-
-          if (needsMembershipBackfill || needsGoogleOfferBackfill || needsTrialBackfill || shouldWriteLoginStamp) {
-            const updatePayload: Record<string, any> = {
-              lastLoginAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-              name: data.displayName || data.name || user.displayName || "",
-              displayName: data.displayName || data.name || user.displayName || "",
-              email: data.email || user.email || "",
-              photoURL: data.photoURL || user.photoURL || "",
-            };
-            if (membership) {
-              updatePayload.planType = membership.planType;
-              updatePayload.credits = credits;
-              if (membership.role) updatePayload.role = membership.role;
-              updatePayload.hasCompletedOnboarding = true;
-            } else if (activeGoogleOffer) {
-              updatePayload.planType = activeGoogleOffer.planType;
-              updatePayload.credits = credits;
-              updatePayload.planActivatedAt = activeGoogleOffer.planActivatedAt;
-              updatePayload.planExpiryDate = activeGoogleOffer.planExpiryDate;
-              updatePayload.planDurationLabel = activeGoogleOffer.planDurationLabel;
-              updatePayload.isGoogleFreeYear = true;
-              updatePayload.provider = data.provider || "google.com";
-              updatePayload.hasCompletedOnboarding = true;
-            }
-            if (needsTrialBackfill) {
-              updatePayload.trialStartDate = trialStartDate;
-            }
-            const cleanedPayload = Object.fromEntries(
-              Object.entries(updatePayload).filter(([, v]) => v !== undefined)
-            );
-            lastLoginWriteAtByUid.set(user.uid, Date.now());
-            setDoc(userRef, cleanedPayload, { merge: true }).catch((err) => {
-              console.debug("Background update login info notice:", err);
-            });
+          const updatePayload: Record<string, any> = {
+            lastLoginAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+            name: data.displayName || data.name || user.displayName || "",
+            displayName: data.displayName || data.name || user.displayName || "",
+            email: data.email || user.email || "",
+            photoURL: data.photoURL || user.photoURL || "",
+          };
+          if (membership) {
+            updatePayload.planType = membership.planType;
+            updatePayload.credits = credits;
+            if (membership.role) updatePayload.role = membership.role;
+            updatePayload.hasCompletedOnboarding = true;
+          } else if (activeGoogleOffer) {
+            updatePayload.planType = activeGoogleOffer.planType;
+            updatePayload.credits = credits;
+            updatePayload.planActivatedAt = activeGoogleOffer.planActivatedAt;
+            updatePayload.planExpiryDate = activeGoogleOffer.planExpiryDate;
+            updatePayload.planDurationLabel = activeGoogleOffer.planDurationLabel;
+            updatePayload.isGoogleFreeYear = true;
+            updatePayload.provider = data.provider || "google.com";
+            updatePayload.hasCompletedOnboarding = true;
           }
+          if (!data.trialStartDate) {
+            updatePayload.trialStartDate = trialStartDate;
+          }
+          // Filter out any undefined values
+          const cleanedPayload = Object.fromEntries(
+            Object.entries(updatePayload).filter(([, v]) => v !== undefined)
+          );
+          setDoc(userRef, cleanedPayload, { merge: true }).catch((err) => {
+            console.debug("Background update login info notice:", err);
+          });
         } catch (updateError) {
           console.debug("Error preparing user login update:", updateError);
         }

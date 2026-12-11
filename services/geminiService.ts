@@ -510,7 +510,7 @@ export const GeminiService = {
   },
 
   /**
-   * Checks student homework attempts and attachments in streaming mode (evaluates right vs wrong).
+   * Solves homework queries and attachments in streaming mode.
    */
   solveHomeworkStream: async (
     data: StudyRequestData,
@@ -518,23 +518,18 @@ export const GeminiService = {
   ): Promise<AsyncIterable<{ text?: string }>> => {
     const settings = SettingsService.getSettings();
     const language = data.language || settings.learning.language || "English";
-    const resolvedData: StudyRequestData = {
-      ...data,
-      gradeClass: data.gradeClass || settings.learning.grade || "10th Grade",
-      language,
-    };
-    const systemInstruction = `You are SJ Tutor AI's Homework Checker and Academic Evaluator (NOT a homework generator). Tone: ${settings.aiTutor.personality}. Check whether the student's attempted answer is correct or wrong, explain any mistake clearly, and provide the exact right answer. If no attempt is provided, politely ask for their attempt first. Respond only in ${language}.`;
+    const systemInstruction = `You are an expert Homework Solver and Academic Tutor. Tone: ${settings.aiTutor.personality}. You generate content only in ${language}.`;
 
     const res = await fetchWithWarmupRetry("/api/ai/homework-stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: resolvedData, files, systemInstruction }),
+      body: JSON.stringify({ data, files, systemInstruction }),
     });
 
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!res.ok || !contentType.includes("text/event-stream")) {
-      const errData = await safeReadJsonResponse(res, "Homework Checker Stream");
-      throw new Error(extractErrorMessage(errData?.error, `Failed to start homework checker stream (HTTP ${res.status})`));
+      const errData = await safeReadJsonResponse(res, "Homework Stream");
+      throw new Error(extractErrorMessage(errData?.error, `Failed to start homework stream (HTTP ${res.status})`));
     }
 
     return parseSSEStream(res);
