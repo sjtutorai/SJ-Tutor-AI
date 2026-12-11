@@ -432,7 +432,7 @@ class GamificationEngine {
     const now = Date.now();
 
     // 2. Anti-farming cooldown & repeated identical-activity protection
-    const fpKey = `${uid}::${payload.activityType}::${subject.toLowerCase()}::${chapter.toLowerCase()}::${sanitizeShortText(payload.goalId, 60)}`;
+    const fpKey = `${uid}::${payload.activityType}::${subject.toLowerCase()}::${chapter.toLowerCase()}::${sanitizeShortText(payload.goalId || idempotencyKey, 60)}`;
     const lastFpAt = this.state.fingerprints[fpKey] || 0;
     const minCooldownMs =
       payload.activityType === 'quiz_complete'

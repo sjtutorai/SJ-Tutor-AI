@@ -3,7 +3,11 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
@@ -126,13 +130,15 @@ export interface AdminGamificationOverview {
   auditLogs: AdminAuditEntry[];
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
+async function getAuthHeaders(targetUid?: string): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
   try {
     const user = auth?.currentUser;
-    if (user) {
+    const isAdminUser = user?.email?.toLowerCase() === 'sjtutorai@gmail.com';
+    // Only attach Firebase ID token if it matches targetUid (or admin), preventing UID hijacking on linked SJ Tutor ID sessions
+    if (user && (!targetUid || user.uid === targetUid || isAdminUser)) {
       const token = await user.getIdToken();
       if (token) {
         headers.Authorization = `Bearer ${token}`;
@@ -146,9 +152,9 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 
 async function apiJsonRequest<T>(
   url: string,
-  options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown } = {}
+  options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; targetUid?: string } = {}
 ): Promise<T> {
-  const headers = await getAuthHeaders();
+  const headers = await getAuthHeaders(options.targetUid);
   const method = options.method || 'GET';
 
   let lastError: Error | null = null;
@@ -188,60 +194,156 @@ async function apiJsonRequest<T>(
 }
 
 function canSyncWithFirestore(uid: string): boolean {
-  if (!db || !uid) return false;
-  // Firebase Auth owner OR native SJ Tutor ID session (where auth.currentUser is null)
+  if (!db || !uid || !/^[a-zA-Z0-9_\-.@:]{4,128}$/.test(uid)) return false;
+  // Firebase Auth owner, admin, OR native SJ Tutor ID session (where auth.currentUser is null)
   if (auth?.currentUser?.uid) {
-    return auth.currentUser.uid === uid;
+    return (
+      auth.currentUser.uid === uid ||
+      auth.currentUser.email?.toLowerCase() === 'sjtutorai@gmail.com'
+    );
   }
-  return /^[a-zA-Z0-9_\-.@:]{4,128}$/.test(uid);
+  return true;
+}
+
+function extractUserDocGamificationFields(
+  userData: Record<string, any> | undefined
+): Partial<GamificationProfileState> | undefined {
+  if (!userData) return undefined;
+  const hasAny =
+    typeof userData.totalXP === 'number' ||
+    typeof userData.availableCoins === 'number' ||
+    (userData.completedAiTasks && typeof userData.completedAiTasks === 'object');
+  if (!hasAny) return undefined;
+  return {
+    totalXP: typeof userData.totalXP === 'number' ? Math.max(0, Math.floor(userData.totalXP)) : undefined,
+    availableCoins:
+      typeof userData.availableCoins === 'number'
+        ? Math.max(0, Math.floor(userData.availableCoins))
+        : undefined,
+    currentLevel:
+      typeof userData.currentLevel === 'number'
+        ? Math.max(1, Math.floor(userData.currentLevel))
+        : undefined,
+    currentRank: typeof userData.currentRank === 'string' ? userData.currentRank : undefined,
+    completedAiTasks:
+      userData.completedAiTasks && typeof userData.completedAiTasks === 'object'
+        ? userData.completedAiTasks
+        : undefined,
+    updatedAt:
+      typeof userData.gamificationUpdatedAt === 'number'
+        ? userData.gamificationUpdatedAt
+        : undefined,
+  };
 }
 
 /**
- * Loads existing Firestore gamification snapshot so progress survives server restarts
- * and stays synchronized across mobile, tablet, and desktop devices.
+ * Loads existing Firestore gamification snapshot from both gamification/{uid} and users/{uid}
+ * so progress survives server restarts and stays synchronized across mobile, tablet, and desktop devices.
  */
 export async function readFirestoreGamificationSnapshot(
   uid: string
 ): Promise<Partial<GamificationProfileState> | undefined> {
-  if (!db || !canSyncWithFirestore(uid)) return undefined;
-  try {
-    const snap = await getDoc(doc(db, 'gamification', uid));
-    if (snap.exists()) {
-      return snap.data() as Partial<GamificationProfileState>;
-    }
-  } catch (err) {
-    console.warn('[GamificationService] Snapshot read notice:', err);
-  }
-  return undefined;
+  if (!db || !uid || !/^[a-zA-Z0-9_\-.@:]{4,128}$/.test(uid)) return undefined;
+  const [gamifRes, userRes] = await Promise.allSettled([
+    canSyncWithFirestore(uid) ? getDoc(doc(db, 'gamification', uid)) : Promise.resolve(null),
+    getDoc(doc(db, 'users', uid)),
+  ]);
+
+  const gamifData =
+    gamifRes.status === 'fulfilled' && gamifRes.value && gamifRes.value.exists()
+      ? (gamifRes.value.data() as Partial<GamificationProfileState>)
+      : undefined;
+  const userSummary =
+    userRes.status === 'fulfilled' && userRes.value && userRes.value.exists()
+      ? extractUserDocGamificationFields(userRes.value.data() as Record<string, any>)
+      : undefined;
+
+  return pickHigherSnapshot(gamifData, userSummary);
 }
 
 /**
- * Real-time Firestore listener on gamification/{uid} so XP, Coins, Level, Missions,
- * and claimed AI Daily Tasks sync live across Mobile, Tablet, and Desktop.
+ * Loads recent verified XP & Coin transactions from Firestore so the Activity Log stays synced across devices.
+ */
+export async function readFirestoreGamificationTransactions(
+  uid: string,
+  maxItems = 30
+): Promise<GamificationTransaction[]> {
+  if (!db || !canSyncWithFirestore(uid)) return [];
+  try {
+    const q = query(
+      collection(db, 'gamification', uid, 'transactions'),
+      orderBy('createdAt', 'desc'),
+      limit(maxItems)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as GamificationTransaction)
+      .filter((t) => Boolean(t && t.id));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Real-time Firestore listener on both gamification/{uid} and users/{uid} so XP, Coins, Level,
+ * Missions, and claimed AI Daily Tasks sync live across Mobile, Tablet, and Desktop.
  */
 export function subscribeToGamificationProfile(
   uid: string,
   onUpdate: (snapshot: Partial<GamificationProfileState>) => void
 ): Unsubscribe {
-  if (!db || !canSyncWithFirestore(uid)) {
+  if (!db || !uid || !/^[a-zA-Z0-9_\-.@:]{4,128}$/.test(uid)) {
     return () => {};
   }
-  const ref = doc(db, 'gamification', uid);
-  return onSnapshot(
-    ref,
-    (snap) => {
-      if (snap.exists()) {
-        onUpdate(snap.data() as Partial<GamificationProfileState>);
+  const unsubs: Unsubscribe[] = [];
+
+  if (canSyncWithFirestore(uid)) {
+    const ref = doc(db, 'gamification', uid);
+    unsubs.push(
+      onSnapshot(
+        ref,
+        (snap) => {
+          if (snap.exists()) {
+            onUpdate(snap.data() as Partial<GamificationProfileState>);
+          }
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.GET, `gamification/${uid}`);
+          } catch {
+            // Non-fatal in UI; users/{uid} mirror and server sync continue working
+          }
+        }
+      )
+    );
+  }
+
+  // Also listen to users/{uid} mirror so cross-device XP/Coins/completedAiTasks always propagate
+  const userRef = doc(db, 'users', uid);
+  unsubs.push(
+    onSnapshot(
+      userRef,
+      (snap) => {
+        if (snap.exists()) {
+          const summary = extractUserDocGamificationFields(snap.data() as Record<string, any>);
+          if (summary) onUpdate(summary);
+        }
+      },
+      () => {
+        // Non-fatal mirror listener
       }
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.GET, `gamification/${uid}`);
-      } catch {
-        // Non-fatal in UI; local and server sync continue working
-      }
-    }
+    )
   );
+
+  return () => {
+    unsubs.forEach((u) => {
+      try {
+        u();
+      } catch {
+        // ignore
+      }
+    });
+  };
 }
 
 /**
@@ -291,20 +393,30 @@ export async function saveGamificationStateToFirestore(
       updatedAt: Math.floor(profile.updatedAt || Date.now()),
     };
 
-    await setDoc(profileRef, firestoreProfilePayload, { merge: true });
+    const primaryWrites = await Promise.allSettled([
+      setDoc(profileRef, firestoreProfilePayload, { merge: true }),
+      // Mirror summary XP/Coins/completedAiTasks on users/{uid} in parallel so cross-device views always receive updates
+      setDoc(
+        doc(db, 'users', profile.uid),
+        {
+          totalXP: firestoreProfilePayload.totalXP,
+          availableCoins: firestoreProfilePayload.availableCoins,
+          currentLevel: firestoreProfilePayload.currentLevel,
+          currentRank: firestoreProfilePayload.currentRank,
+          completedAiTasks: firestoreProfilePayload.completedAiTasks,
+          gamificationUpdatedAt: firestoreProfilePayload.updatedAt,
+        },
+        { merge: true }
+      ),
+    ]);
 
-    // Also keep summary XP/Coins fields mirrored on users/{uid} for cross-device profile views
-    setDoc(
-      doc(db, 'users', profile.uid),
-      {
-        totalXP: firestoreProfilePayload.totalXP,
-        availableCoins: firestoreProfilePayload.availableCoins,
-        currentLevel: firestoreProfilePayload.currentLevel,
-        currentRank: firestoreProfilePayload.currentRank,
-        gamificationUpdatedAt: firestoreProfilePayload.updatedAt,
-      },
-      { merge: true }
-    ).catch(() => {});
+    if (primaryWrites[0].status === 'rejected') {
+      try {
+        handleFirestoreError(primaryWrites[0].reason, OperationType.WRITE, `gamification/${profile.uid}`);
+      } catch {
+        // Logged structured Firestore error; users/{uid} mirror still persisted if allowed
+      }
+    }
 
     // Secondary writes (transactions, achievements, missions, leaderboard) run in parallel without blocking primary XP/Coins save
     const secondaryWrites: Promise<unknown>[] = [];
@@ -445,6 +557,7 @@ export async function syncGamificationProfile(params: {
   const existingSnapshot = await readFirestoreGamificationSnapshot(params.uid);
   const response = await apiJsonRequest<SyncProfileResponse>('/api/gamification/profile/sync', {
     method: 'POST',
+    targetUid: params.uid,
     body: {
       uid: params.uid,
       displayName: params.displayName,
@@ -471,6 +584,7 @@ export async function submitLearningEvent(
 
   const response = await apiJsonRequest<ClientLearningEventResponse>('/api/gamification/event', {
     method: 'POST',
+    targetUid: input.uid,
     body: {
       ...input,
       dateKey: getLocalDateKey(),
@@ -479,10 +593,10 @@ export async function submitLearningEvent(
     },
   });
 
-  if (response.profile && !response.duplicate) {
+  if (response.profile && !response.antiFarmBlocked) {
     await saveGamificationStateToFirestore(
       response.profile,
-      response.transaction,
+      response.duplicate ? undefined : response.transaction,
       response.unlockedAchievements,
       response.completedMissions
     );
@@ -500,6 +614,7 @@ export async function purchaseCosmeticItem(
     item: CosmeticItem;
   }>('/api/gamification/cosmetics/purchase', {
     method: 'POST',
+    targetUid: uid,
     body: { uid, itemId },
   });
 
@@ -522,6 +637,7 @@ export async function equipCosmeticItem(
     profile: GamificationProfileState;
   }>('/api/gamification/cosmetics/equip', {
     method: 'POST',
+    targetUid: uid,
     body: { uid, category, itemId },
   });
 
@@ -540,6 +656,7 @@ export async function updateLeaderboardPrivacy(
     profile: GamificationProfileState;
   }>('/api/gamification/preferences', {
     method: 'POST',
+    targetUid: uid,
     body: { uid, leaderboardOptOut },
   });
 

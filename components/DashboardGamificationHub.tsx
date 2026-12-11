@@ -107,41 +107,42 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   const [loadingAiTasks, setLoadingAiTasks] = useState(false);
   const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [claimSuccessBanner, setClaimSuccessBanner] = useState<string | null>(null);
 
-  // Sync cross-device completed AI Daily Tasks from Firestore into local display state
+  // Sync cross-device completed AI Daily Tasks from Firestore into local state and auto-remove claimed items
   useEffect(() => {
     if (syncedCompletedIds.size === 0) return;
     setAiDailyTasks((prev) => {
-      let changed = false;
-      const next = prev.map((t) => {
-        if (!t.completed && syncedCompletedIds.has(t.id)) {
-          changed = true;
-          return { ...t, completed: true };
-        }
-        return t;
-      });
-      if (changed) {
-        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(next));
+      const filtered = prev.filter((t) => !t.completed && !syncedCompletedIds.has(t.id));
+      if (filtered.length !== prev.length) {
+        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(filtered));
+        return filtered;
       }
-      return changed ? next : prev;
+      return prev;
     });
   }, [syncedCompletedIds, aiTasksStorageKey]);
 
-  // Hydrate or generate today's AI Daily Tasks automatically so Study Missions is always rich and actionable
+  const syncedCompletedIdsRef = React.useRef<Set<string>>(syncedCompletedIds);
+  syncedCompletedIdsRef.current = syncedCompletedIds;
+  const subjectStatsKeysRef = React.useRef<string>('');
+  subjectStatsKeysRef.current = Object.keys(profile?.subjectStats || {}).join(',');
+
+  // Hydrate or generate today's AI Daily Tasks once per class/day/user so claiming never triggers a reload loop
   useEffect(() => {
     let cancelled = false;
     try {
       const saved = localStorage.getItem(aiTasksStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setAiDailyTasks(
-            parsed.map((t: AIDailyTaskItem) => ({
-              ...t,
-              completed: Boolean(t.completed || syncedCompletedIds.has(t.id)),
-            }))
+        if (Array.isArray(parsed)) {
+          const remaining = parsed.filter(
+            (t: AIDailyTaskItem) => !t.completed && !syncedCompletedIdsRef.current.has(t.id)
           );
-          return;
+          setAiDailyTasks(remaining);
+          // Only fetch fresh tasks if nothing was ever saved today (empty array after claiming means all done!)
+          if (parsed.length > 0 || syncedCompletedIdsRef.current.size > 0) {
+            return;
+          }
         }
       }
     } catch {
@@ -151,7 +152,9 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     const loadInitialTasks = async () => {
       setLoadingAiTasks(true);
       try {
-        const subjects = Object.keys(profile?.subjectStats || {});
+        const subjects = subjectStatsKeysRef.current
+          ? subjectStatsKeysRef.current.split(',').filter(Boolean)
+          : [];
         const { tasks } = await fetchAiDailyTasks({
           grade: effectiveGrade,
           classNumber: adaptiveProfile.classNumber,
@@ -160,12 +163,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
           dateKey: todayKey,
         });
         if (!cancelled && tasks.length > 0) {
-          const merged = tasks.map((t) => ({
-            ...t,
-            completed: Boolean(t.completed || syncedCompletedIds.has(t.id)),
-          }));
-          setAiDailyTasks(merged);
-          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(merged));
+          const remaining = tasks.filter(
+            (t) => !t.completed && !syncedCompletedIdsRef.current.has(t.id)
+          );
+          setAiDailyTasks(remaining);
+          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(remaining));
         }
       } catch {
         // Fallback curriculum-aligned AI tasks if network is offline
@@ -180,8 +182,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               chapter: adaptiveProfile.adaptiveChallenges[0]?.chapter || 'Core Concepts',
               mode: 'QUIZ',
               difficulty: adaptiveProfile.classNumber >= 10 ? 'Medium' : 'Easy',
-              xpReward: config.studyGoalXp || 25,
-              coinReward: config.studyGoalCoins || 15,
+              xpReward: config.studyGoalXp || 20,
+              coinReward: config.studyGoalCoins || 5,
               completed: false,
             },
             {
@@ -192,8 +194,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               chapter: adaptiveProfile.adaptiveChallenges[1]?.chapter || 'Key Principles',
               mode: 'TUTOR',
               difficulty: 'Medium',
-              xpReward: config.studyGoalXp || 25,
-              coinReward: config.studyGoalCoins || 15,
+              xpReward: config.studyGoalXp || 20,
+              coinReward: config.studyGoalCoins || 5,
               completed: false,
             },
             {
@@ -204,13 +206,14 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               chapter: adaptiveProfile.adaptiveChallenges[2]?.chapter || 'Revision Notes',
               mode: 'SUMMARY',
               difficulty: 'Easy',
-              xpReward: config.studyGoalXp || 25,
-              coinReward: config.studyGoalCoins || 15,
+              xpReward: config.studyGoalXp || 20,
+              coinReward: config.studyGoalCoins || 5,
               completed: false,
             },
           ];
-          setAiDailyTasks(fallback);
-          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(fallback));
+          const remainingFallback = fallback.filter((t) => !syncedCompletedIdsRef.current.has(t.id));
+          setAiDailyTasks(remainingFallback);
+          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(remainingFallback));
         }
       } finally {
         if (!cancelled) setLoadingAiTasks(false);
@@ -221,10 +224,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     return () => {
       cancelled = true;
     };
-  }, [aiTasksStorageKey, adaptiveProfile, config.studyGoalCoins, config.studyGoalXp, effectiveBoard, effectiveGrade, profile?.subjectStats, syncedCompletedIds, todayKey]);
+  }, [aiTasksStorageKey, adaptiveProfile, config.studyGoalCoins, config.studyGoalXp, effectiveBoard, effectiveGrade, todayKey]);
 
   const handleRefreshAiDailyTasks = async () => {
     setLoadingAiTasks(true);
+    setClaimError(null);
     try {
       const subjects = Object.keys(profile?.subjectStats || {});
       const { tasks } = await fetchAiDailyTasks({
@@ -232,11 +236,12 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
         classNumber: adaptiveProfile.classNumber,
         board: effectiveBoard,
         subjects: subjects.length > 0 ? subjects : adaptiveProfile.recommendedSubjects.slice(0, 3),
-        dateKey: `${todayKey}_${Date.now().toString(36).slice(-3)}`,
+        dateKey: `${todayKey}_${Date.now().toString(36).slice(-4)}`,
       });
       if (tasks.length > 0) {
-        setAiDailyTasks(tasks);
-        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(tasks));
+        const fresh = tasks.filter((t) => !syncedCompletedIdsRef.current.has(t.id));
+        setAiDailyTasks(fresh);
+        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(fresh));
       }
     } catch {
       // keep existing tasks
@@ -249,21 +254,40 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     if (task.completed || claimingTaskId) return;
     setClaimingTaskId(task.id);
     setClaimError(null);
+    setClaimSuccessBanner(null);
     try {
+      const resolvedUid = userProfile.uid || profile?.uid;
       const res = await recordLearningEvent({
+        uid: resolvedUid,
+        displayName: userProfile.displayName || userProfile.fullName || userProfile.name,
+        grade: effectiveGrade,
+        board: effectiveBoard,
         activityType: 'study_goal',
-        idempotencyKey: `ai_daily_task_${taskOwnerKey}_${todayKey}_${task.id}`,
+        idempotencyKey: `ai_daily_task_${resolvedUid || taskOwnerKey}_${todayKey}_${task.id}`,
         goalId: task.id,
         goalTitle: task.title,
         subject: task.subject,
         chapter: task.chapter,
       });
+      if (res && res.antiFarmBlocked) {
+        setClaimError(res.message || 'Please wait a moment before claiming another task.');
+        return;
+      }
       if (res && (res.success || res.duplicate)) {
-        const updated = aiDailyTasks.map((t) =>
-          t.id === task.id ? { ...t, completed: true } : t
-        );
-        setAiDailyTasks(updated);
-        safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(updated));
+        // Automatically remove the claimed task from the active claiming list
+        setAiDailyTasks((prev) => {
+          const remaining = prev.filter((t) => t.id !== task.id);
+          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(remaining));
+          return remaining;
+        });
+        const xpAdded = res.xpAwarded || 0;
+        const coinsAdded = res.coinsAwarded || 0;
+        if (xpAdded > 0 || coinsAdded > 0) {
+          setClaimSuccessBanner(
+            `+${xpAdded} XP & +${coinsAdded} Coins added to your total!`
+          );
+          window.setTimeout(() => setClaimSuccessBanner(null), 4000);
+        }
       } else {
         setClaimError('Could not save XP right now. Please sign in or try again.');
       }
@@ -299,10 +323,19 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     return source.filter((m) => m.period === missionTab);
   }, [profile?.missions, fallbackMissions, adaptiveProfile.classNumber, missionTab]);
 
-  const completedAiTasksCount = aiDailyTasks.filter((t) => t.completed).length;
+  const unclaimedAiDailyTasks = useMemo(
+    () => aiDailyTasks.filter((t) => !t.completed && !syncedCompletedIds.has(t.id)),
+    [aiDailyTasks, syncedCompletedIds]
+  );
+
+  const completedAiTasksCount = syncedCompletedIds.size;
   const completedMissionCount = missions.filter((m) => m.completed).length;
-  const totalDisplayedTasks = missionTab === 'daily' ? aiDailyTasks.length + missions.length : missions.length;
-  const totalCompletedTasks = missionTab === 'daily' ? completedAiTasksCount + completedMissionCount : completedMissionCount;
+  const totalDisplayedTasks =
+    missionTab === 'daily'
+      ? unclaimedAiDailyTasks.length + completedAiTasksCount + missions.length
+      : missions.length;
+  const totalCompletedTasks =
+    missionTab === 'daily' ? completedAiTasksCount + completedMissionCount : completedMissionCount;
 
   const equippedDashboardAccent = useMemo(() => {
     const id = profile?.equippedCosmetics?.dashboard_appearance;
@@ -569,8 +602,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               </div>
             ) : (
               <div className="space-y-3">
-                {/* AI-Generated Daily Tasks for instant XP & Points */}
-                {missionTab === 'daily' && aiDailyTasks.length > 0 && (
+                {/* AI-Generated Daily Tasks (claimed tasks are automatically removed) */}
+                {missionTab === 'daily' && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 px-0.5">
                       <span className="flex items-center gap-1.5">
@@ -578,54 +611,56 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                         AI Daily Tasks (Class {adaptiveProfile.classNumber})
                       </span>
                       <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
-                        Earn XP &amp; Points
+                        {unclaimedAiDailyTasks.length > 0
+                          ? `${unclaimedAiDailyTasks.length} Ready to Claim`
+                          : 'All Claimed Today'}
                       </span>
                     </div>
+                    {claimSuccessBanner && (
+                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{claimSuccessBanner}</span>
+                      </div>
+                    )}
                     {claimError && (
                       <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
                         {claimError}
                       </p>
                     )}
-                    {aiDailyTasks.map((task) => {
-                      const isClaiming = claimingTaskId === task.id;
-                      return (
-                        <div
-                          key={task.id}
-                          className={`p-3.5 rounded-xl border transition-colors ${
-                            task.completed
-                              ? 'bg-emerald-50/75 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/60'
-                              : 'bg-indigo-50/45 dark:bg-indigo-950/20 border-indigo-200/75 dark:border-indigo-900/50'
-                          }`}
-                        >
-                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                {task.completed ? (
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                ) : (
+                    {unclaimedAiDailyTasks.length > 0 ? (
+                      unclaimedAiDailyTasks.map((task) => {
+                        const isClaiming = claimingTaskId === task.id;
+                        const displayXp = config.studyGoalXp || task.xpReward || 20;
+                        const displayCoins = config.studyGoalCoins || task.coinReward || 5;
+                        return (
+                          <div
+                            key={task.id}
+                            className="p-3.5 rounded-xl border transition-colors bg-indigo-50/45 dark:bg-indigo-950/20 border-indigo-200/75 dark:border-indigo-900/50"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
                                   <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                )}
-                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                  {task.title}
+                                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                    {task.title}
+                                  </p>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                                  {task.description}
                                 </p>
+                                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums font-bold">
+                                  <span className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-sans text-[10px]">
+                                    {task.subject}
+                                  </span>
+                                  <span className="text-indigo-600 dark:text-indigo-400">
+                                    +{displayXp} XP
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
+                                    <Coins className="w-3 h-3" />+{displayCoins} Coins
+                                  </span>
+                                </div>
                               </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                                {task.description}
-                              </p>
-                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums font-bold">
-                                <span className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-sans text-[10px]">
-                                  {task.subject}
-                                </span>
-                                <span className="text-indigo-600 dark:text-indigo-400">
-                                  +{task.xpReward} XP
-                                </span>
-                                <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                                  <Coins className="w-3 h-3" />+{task.coinReward} Pts
-                                </span>
-                              </div>
-                            </div>
 
-                            {!task.completed ? (
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
@@ -644,16 +679,30 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                                   <span>{isClaiming ? 'Saving...' : 'Claim XP'}</span>
                                 </button>
                               </div>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Earned!
-                              </span>
-                            )}
+                            </div>
                           </div>
+                        );
+                      })
+                    ) : !loadingAiTasks ? (
+                      <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                            {completedAiTasksCount > 0
+                              ? `All ${completedAiTasksCount} AI Daily ${completedAiTasksCount === 1 ? 'Task' : 'Tasks'} claimed & added to your XP!`
+                              : 'Ready for a fresh set of Class ' + adaptiveProfile.classNumber + ' AI tasks.'}
+                          </p>
                         </div>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          onClick={() => void handleRefreshAiDailyTasks()}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>New AI Tasks</span>
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 )}
 

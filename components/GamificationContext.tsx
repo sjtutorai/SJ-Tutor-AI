@@ -50,6 +50,7 @@ import {
   fetchGamificationLeaderboard,
   purchaseCosmeticItem,
   readFirestoreGamificationSnapshot,
+  readFirestoreGamificationTransactions,
   saveGamificationStateToFirestore,
   submitLearningEvent,
   subscribeToGamificationProfile,
@@ -81,6 +82,10 @@ interface StudentIdentitySyncInput {
 }
 
 export interface RecordLearningEventOptions {
+  uid?: string;
+  displayName?: string;
+  grade?: string;
+  board?: string;
   activityType: GamificationActivityType;
   idempotencyKey: string;
   subject?: string;
@@ -352,16 +357,33 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       setIsLoading(true);
       try {
-        const res = await syncGamificationProfile(identity);
+        const [res, firestoreTxs] = await Promise.all([
+          syncGamificationProfile(identity),
+          readFirestoreGamificationTransactions(identity.uid, 30),
+        ]);
         setProfile((prev) => buildMergedProfileFromSnapshot(identity, res.profile, prev));
-        setTransactions(res.transactions || []);
+        const txMap = new Map<string, GamificationTransaction>();
+        [...(res.transactions || []), ...firestoreTxs].forEach((t) => {
+          if (t?.id) txMap.set(t.id, t);
+        });
+        setTransactions(
+          Array.from(txMap.values())
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+            .slice(0, 40)
+        );
         if (res.config) setConfig(res.config);
         if (res.achievementsCatalog) setAchievementsCatalog(res.achievementsCatalog);
         if (res.cosmeticsCatalog) setCosmeticsCatalog(res.cosmeticsCatalog);
       } catch (err) {
         console.warn('[GamificationContext] Server sync failed, hydrating directly from Firestore:', err);
-        const firestoreSnap = await readFirestoreGamificationSnapshot(identity.uid);
+        const [firestoreSnap, firestoreTxs] = await Promise.all([
+          readFirestoreGamificationSnapshot(identity.uid),
+          readFirestoreGamificationTransactions(identity.uid, 30),
+        ]);
         setProfile((prev) => buildMergedProfileFromSnapshot(identity, firestoreSnap, prev));
+        if (firestoreTxs.length > 0) {
+          setTransactions(firestoreTxs);
+        }
       } finally {
         setIsLoading(false);
       }
@@ -398,12 +420,15 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => unsubscribe();
   }, [activeUid, buildMergedProfileFromSnapshot]);
 
-  // Automatically hydrate on Firebase auth session changes
+  // Automatically hydrate on Firebase auth session changes (without clobbering an active app user UID)
   useEffect(() => {
     if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
         const existing = identityRef.current;
+        if (existing?.uid && existing.uid !== firebaseUser.uid) {
+          return;
+        }
         void syncStudentIdentity({
           uid: firebaseUser.uid,
           displayName: existing?.displayName || firebaseUser.displayName || undefined,
@@ -421,22 +446,37 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const recordLearningEvent = useCallback(
     async (opts: RecordLearningEventOptions): Promise<ClientLearningEventResponse | null> => {
-      const uid = identityRef.current?.uid || auth?.currentUser?.uid;
+      const uid = opts.uid || identityRef.current?.uid || auth?.currentUser?.uid;
       if (!uid) return null;
+
+      if (!identityRef.current || identityRef.current.uid !== uid) {
+        const hydratedIdentity: StudentIdentitySyncInput = {
+          uid,
+          displayName: opts.displayName || identityRef.current?.displayName || auth?.currentUser?.displayName || undefined,
+          grade: opts.grade || identityRef.current?.grade,
+          board: opts.board || identityRef.current?.board,
+        };
+        identityRef.current = hydratedIdentity;
+        setActiveIdentity(hydratedIdentity);
+      }
 
       try {
         const res = await submitLearningEvent({
-          uid,
-          displayName: identityRef.current?.displayName || auth?.currentUser?.displayName || undefined,
-          grade: identityRef.current?.grade,
-          board: identityRef.current?.board,
-          existingSnapshot: profileRef.current || undefined,
           ...opts,
+          uid,
+          displayName: opts.displayName || identityRef.current?.displayName || auth?.currentUser?.displayName || undefined,
+          grade: opts.grade || identityRef.current?.grade,
+          board: opts.board || identityRef.current?.board,
+          existingSnapshot: profileRef.current || undefined,
         });
 
         if (res.profile) {
           const currentIdentity = identityRef.current || { uid };
-          setProfile((prev) => buildMergedProfileFromSnapshot(currentIdentity, res.profile, prev));
+          setProfile((prev) => {
+            const merged = buildMergedProfileFromSnapshot(currentIdentity, res.profile, prev);
+            profileRef.current = merged;
+            return merged;
+          });
         }
         if (res.transaction) {
           setTransactions((prev) => [
