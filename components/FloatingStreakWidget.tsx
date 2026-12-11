@@ -407,7 +407,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
             ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto', bottom: 'auto' }
             : {}
         }
-        className={`fixed ${!position ? 'bottom-4 right-3 sm:bottom-6 sm:right-6' : ''} z-40 select-none touch-none max-w-[88px]`}
+        className={`fixed ${!position ? 'bottom-[74px] right-3 md:bottom-6 md:right-6' : ''} z-30 select-none touch-none max-w-[88px]`}
       >
         <div className="relative group flex flex-col items-center">
           {/* Floating Hover Card with 24-Hour Progress Bar (anchored right so it never clips off-screen) */}
@@ -463,9 +463,9 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
                 : 'cursor-grab hover:scale-105 active:scale-95'
             }`}
           >
-            {/* 24-Hour Circular SVG Progress Ring */}
+            {/* 24-Hour Circular SVG Progress Ring (pixel-centered around badge) */}
             <svg 
-              className="absolute -inset-1.5 w-[68px] h-[68px] -rotate-90 pointer-events-none overflow-visible z-10"
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[66px] h-[66px] -rotate-90 pointer-events-none overflow-visible z-10"
               viewBox="0 0 68 68"
             >
               <defs>

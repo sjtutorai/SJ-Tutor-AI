@@ -546,8 +546,14 @@ const App: React.FC = () => {
     }
   }, [formData]);
 
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true
+  );
   const [isSidebarHovered, setIsSidebarHovered] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      return false;
+    }
     try {
       const saved = localStorage.getItem('sjtutor_sidebar_open');
       if (saved !== null) {
@@ -556,18 +562,38 @@ const App: React.FC = () => {
     } catch (e) {
       console.warn("Could not read sidebar open state", e);
     }
-    return window.innerWidth >= 1024;
+    return true;
   });
+  const sidebarNavRef = useRef<HTMLDivElement | null>(null);
 
-  const isExpanded = isSidebarOpen || isSidebarHovered;
+  const isExpanded = isSidebarOpen || (isDesktopViewport && isSidebarHovered);
 
   useEffect(() => {
+    const handleResize = () => {
+      const desktop = window.innerWidth >= 1024;
+      setIsDesktopViewport(desktop);
+      if (!desktop) {
+        setIsSidebarOpen(false);
+        setIsSidebarHovered(false);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktopViewport) {
+      if (isSidebarOpen && sidebarNavRef.current) {
+        sidebarNavRef.current.scrollTop = 0;
+      }
+      return;
+    }
     try {
       localStorage.setItem('sjtutor_sidebar_open', String(isSidebarOpen));
     } catch (e) {
       console.warn("Could not write sidebar open state", e);
     }
-  }, [isSidebarOpen]);
+  }, [isSidebarOpen, isDesktopViewport]);
   const [showSplash, setShowSplash] = useState(() => {
     if (initialRoute.isAuthModalOpen || getCapturedEmailLinkHref()) return false;
     try {
@@ -4668,32 +4694,32 @@ const App: React.FC = () => {
 
     if (hasSharedContent || isPublicPage) {
       return (
-        <div className="min-h-screen app-custom-bg font-sans text-slate-900 dark:text-slate-100">
-          <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 h-14 flex items-center justify-between px-5 sticky top-0 z-30">
-            <div className="flex items-center gap-3">
+        <div className="min-h-[100dvh] app-custom-bg font-sans text-slate-900 dark:text-slate-100">
+          <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 min-h-[56px] safe-top flex items-center justify-between px-3 sm:px-5 sticky top-0 z-30">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <div className="w-8 h-8 rounded-full overflow-hidden border border-primary-500 shadow-sm flex-shrink-0 bg-white dark:bg-slate-800">
                 <Logo className="w-full h-full" iconOnly noBorder />
               </div>
-              <h1 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
+              <h1 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
                 SJ Tutor AI
               </h1>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => openAuthModal('signin')}
-                className="px-3 py-1.5 text-slate-600 dark:text-slate-300 text-xs font-bold hover:text-slate-950 dark:hover:text-white transition-colors"
+                className="px-3 py-2 min-h-[40px] text-slate-600 dark:text-slate-300 text-xs font-bold hover:text-slate-950 dark:hover:text-white transition-colors"
               >
                 Sign In
               </button>
               <button
                 onClick={() => openAuthModal('signup')}
-                className="px-4 py-1.5 bg-primary-600 text-white text-xs font-bold rounded-lg hover:bg-primary-700 transition-colors"
+                className="px-3.5 sm:px-4 py-2 min-h-[40px] bg-primary-600 text-white text-xs font-bold rounded-lg hover:bg-primary-700 transition-colors"
               >
                 Sign Up
               </button>
             </div>
           </header>
-          <main className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
+          <main className="p-3 sm:p-6 lg:p-8 max-w-5xl mx-auto safe-bottom">
             {isViewingShared && sharedContent ? (
               <SharedLockScreen
                 type={sharedContent.type === AppMode.SUMMARY ? 'Summary' : sharedContent.type === AppMode.QUIZ ? 'Interactive Quiz' : 'Homework Solution'}
@@ -4726,7 +4752,7 @@ const App: React.FC = () => {
     }
 
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-900 font-sans selection:bg-primary-100 selection:text-primary-900 text-slate-900 dark:text-slate-100 transition-colors duration-300">
+      <div className="min-h-[100dvh] bg-slate-50 dark:bg-slate-900 font-sans selection:bg-primary-100 selection:text-primary-900 text-slate-900 dark:text-slate-100 transition-colors duration-300">
         <LandingPage
           onGetStarted={(mode, id) => openAuthModal(mode, id)}
           countryCode={detectedCountry}
@@ -4758,22 +4784,41 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen app-custom-bg font-sans selection:bg-primary-100 selection:text-primary-900 flex text-slate-900 dark:text-slate-100 transition-colors duration-300">
+    <div className="min-h-[100dvh] app-custom-bg font-sans selection:bg-primary-100 selection:text-primary-900 flex text-slate-900 dark:text-slate-100 transition-colors duration-300">
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 bg-slate-900/50 z-40 lg:hidden backdrop-blur-sm"
-          onClick={() => setIsSidebarOpen(false)}
+          className="fixed inset-0 bg-slate-900/55 z-[45] md:hidden backdrop-blur-xs"
+          onClick={() => {
+            setIsSidebarOpen(false);
+            setIsSidebarHovered(false);
+          }}
         ></div>
       )}
 
       <aside
-        onMouseEnter={() => setIsSidebarHovered(true)}
-        onMouseLeave={() => setIsSidebarHovered(false)}
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-all duration-300 ease-in-out ${isExpanded ? "w-64 translate-x-0" : "w-0 -translate-x-full lg:translate-x-0 lg:w-[72px] lg:border-r overflow-hidden"} shadow-2xl lg:shadow-none`}
+        onMouseEnter={() => {
+          if (
+            isDesktopViewport &&
+            typeof window !== "undefined" &&
+            window.matchMedia("(hover: hover)").matches
+          ) {
+            setIsSidebarHovered(true);
+          }
+        }}
+        onMouseLeave={() => {
+          if (isDesktopViewport) {
+            setIsSidebarHovered(false);
+          }
+        }}
+        className={`fixed md:sticky top-0 left-0 z-50 h-[100dvh] safe-top safe-bottom bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-all duration-300 ease-in-out shrink-0 ${
+          isExpanded
+            ? "w-[min(17.5rem,82vw)] md:w-64 translate-x-0"
+            : "w-0 -translate-x-full md:translate-x-0 md:w-[72px] md:border-r overflow-hidden"
+        } shadow-2xl md:shadow-none`}
       >
         <div className="h-full flex flex-col w-full overflow-hidden">
           <div
-            className={`p-4 border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors ${isExpanded ? "p-5" : "flex justify-center"}`}
+            className={`shrink-0 border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors ${isExpanded ? "px-4 py-3.5" : "p-3.5 flex justify-center"}`}
             onClick={() => {
               if (!isExpanded) {
                 setIsSidebarOpen(true);
@@ -4804,13 +4849,13 @@ const App: React.FC = () => {
             title={!isExpanded ? "Expand Sidebar" : "Go to Dashboard"}
           >
             {isExpanded ? (
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 flex-1 overflow-hidden">
-                  <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-primary-500 shadow-md flex-shrink-0 bg-white dark:bg-slate-800">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                  <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-primary-500 shadow-sm flex-shrink-0 bg-white dark:bg-slate-800">
                     <Logo className="w-full h-full" iconOnly noBorder />
                   </div>
-                  <div className="truncate">
-                    <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight leading-tight truncate">
+                  <div className="min-w-0">
+                    <h1 className="text-base font-bold text-slate-900 dark:text-white tracking-tight leading-tight truncate">
                       SJ Tutor AI
                     </h1>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider truncate">
@@ -4824,20 +4869,24 @@ const App: React.FC = () => {
                     setIsSidebarOpen(false);
                     setIsSidebarHovered(false);
                   }}
-                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 transition-all flex-shrink-0"
+                  className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 transition-all flex-shrink-0"
                   title="Collapse Sidebar"
+                  aria-label="Close Sidebar"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
               </div>
             ) : (
-              <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-primary-500 shadow-md flex-shrink-0 bg-white dark:bg-slate-800 flex items-center justify-center animate-pulse">
+              <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-primary-500 shadow-sm flex-shrink-0 bg-white dark:bg-slate-800 flex items-center justify-center">
                 <Logo className="w-full h-full" iconOnly noBorder />
               </div>
             )}
           </div>
 
-          <div className={`flex-1 overflow-y-auto py-5 ${isExpanded ? "px-3" : "px-2"} space-y-1 custom-scrollbar`}>
+          <div
+            ref={sidebarNavRef}
+            className={`flex-1 min-h-0 overflow-y-auto py-2.5 ${isExpanded ? "px-2.5" : "px-2"} space-y-0.5 custom-scrollbar`}
+          >
             {navItems.map((item) => {
               const isActive = mode === item.id;
               const Icon = item.icon;
@@ -4859,17 +4908,17 @@ const App: React.FC = () => {
                     }
                   }}
                   title={!isExpanded ? item.label : undefined}
-                  className={`relative w-full flex items-center ${isExpanded ? "gap-3 px-3" : "justify-center px-2"} py-2.5 rounded-lg transition-all duration-200 group text-sm ${
+                  className={`relative w-full flex items-center ${isExpanded ? "gap-3 px-3" : "justify-center px-2"} py-2 min-h-[40px] rounded-xl transition-all duration-200 group text-[13px] ${
                     isActive
                       ? "text-primary-700 dark:text-primary-400 font-semibold"
-                      : "text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
+                      : "text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
                   }`}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="sidebar-active-pill"
                       transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                      className="absolute inset-0 bg-primary-50 dark:bg-slate-800 rounded-lg shadow-sm border border-primary-200/50 dark:border-slate-700"
+                      className="absolute inset-0 bg-primary-50 dark:bg-slate-800 rounded-xl shadow-xs border border-primary-200/60 dark:border-slate-700"
                     />
                   )}
                   <Icon
@@ -4887,36 +4936,43 @@ const App: React.FC = () => {
             })}
           </div>
 
-          <div className={`p-3 border-t border-slate-100 dark:border-slate-800 ${isExpanded ? "space-y-2" : "space-y-3 flex flex-col items-center"}`}>
+          <div className={`shrink-0 p-2.5 border-t border-slate-100 dark:border-slate-800 ${isExpanded ? "space-y-1.5" : "space-y-2 flex flex-col items-center"}`}>
             {user ? (
               <>
                 <button
-                  onClick={() => setMode(AppMode.PROFILE)}
+                  onClick={() => {
+                    navigateToMode(AppMode.PROFILE);
+                    if (window.innerWidth < 1024) setIsSidebarOpen(false);
+                  }}
                   title={!isExpanded ? (userProfile.displayName || "Profile") : undefined}
-                  className={`w-full flex items-center ${isExpanded ? "gap-2 px-3 py-2" : "justify-center p-2"} rounded-lg transition-all ${mode === AppMode.PROFILE ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold" : "text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`w-full flex items-center ${isExpanded ? "gap-2.5 px-2.5 py-1.5" : "justify-center p-2"} rounded-xl transition-all ${mode === AppMode.PROFILE ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold" : "text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                 >
-                  <div className="relative w-8 h-8 flex-shrink-0">
-                    <svg className="absolute inset-x-[-2px] inset-y-[-2px] w-[calc(100%+4px)] h-[calc(100%+4px)] -rotate-90">
+                  <div className="relative w-9 h-9 flex-shrink-0">
+                    <svg
+                      viewBox="0 0 40 40"
+                      className="absolute -inset-[3px] w-[calc(100%+6px)] h-[calc(100%+6px)] -rotate-90 overflow-visible pointer-events-none"
+                    >
                       <circle
-                        cx="18"
-                        cy="18"
-                        r="17"
+                        cx="20"
+                        cy="20"
+                        r="18"
                         fill="transparent"
                         stroke="currentColor"
-                        strokeWidth="2"
-                        className="text-slate-100 dark:text-slate-800"
+                        strokeWidth="2.2"
+                        className="text-slate-200 dark:text-slate-700"
                       />
                       <circle
-                        cx="18"
-                        cy="18"
-                        r="17"
+                        cx="20"
+                        cy="20"
+                        r="18"
                         fill="transparent"
                         stroke="currentColor"
-                        strokeWidth="2"
-                        strokeDasharray={106.8}
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeDasharray={113.1}
                         strokeDashoffset={
-                          106.8 -
-                          (106.8 * calculateProfileCompletion(userProfile)) /
+                          113.1 -
+                          (113.1 * calculateProfileCompletion(userProfile)) /
                             100
                         }
                         className="text-primary-600 dark:text-primary-400 transition-all duration-1000"
@@ -4939,63 +4995,69 @@ const App: React.FC = () => {
                     </div>
                   </div>
                   {isExpanded && (
-                    <div className="flex-1 text-left overflow-hidden">
-                      <p className="text-xs font-medium truncate text-slate-800 dark:text-white">
+                    <div className="flex-1 text-left min-w-0">
+                      <p className="text-xs font-semibold truncate text-slate-800 dark:text-white leading-tight">
                         {userProfile.displayName || "Scholar"}
                       </p>
-                      <p className="text-xs text-slate-400 truncate">
+                      <p className="text-[11px] text-slate-400 truncate leading-tight">
                         {user.email}
                       </p>
                       {Boolean(userProfile.streak && userProfile.streak > 0) && (
-                        <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-0.5">
+                        <p className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-0.5">
                           <span>🔥</span> {userProfile.streak}-day streak
                         </p>
                       )}
                     </div>
                   )}
                 </button>
-                <button
-                  type="button"
-                  id="sidebar-logout-btn"
-                  onClick={handleLogout}
-                  title={!isExpanded ? "Sign Out" : undefined}
-                  className={`w-full flex items-center justify-center ${isExpanded ? "gap-2 px-3 py-2 text-xs" : "p-2"} font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer`}
-                >
-                  <LogOut className="w-3.5 h-3.5 flex-shrink-0" />
-                  {isExpanded && <span>Sign Out</span>}
-                </button>
+                <div className={`${isExpanded ? "flex items-center gap-1.5" : "flex flex-col items-center gap-2 w-full"}`}>
+                  <button
+                    type="button"
+                    id="sidebar-logout-btn"
+                    onClick={() => {
+                      setIsSidebarOpen(false);
+                      handleLogout();
+                    }}
+                    title={!isExpanded ? "Sign Out" : undefined}
+                    className={`${isExpanded ? "flex-1 gap-1.5 px-2.5 py-2 text-xs" : "w-full p-2"} flex items-center justify-center font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl transition-colors cursor-pointer`}
+                  >
+                    <LogOut className="w-3.5 h-3.5 flex-shrink-0" />
+                    {isExpanded && <span>Sign Out</span>}
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (window.innerWidth < 1024) setIsSidebarOpen(false);
+                      openPremiumModal();
+                    }}
+                    title={!isExpanded ? "Upgrade Plan" : undefined}
+                    className={`${isExpanded ? "flex-1 py-2 px-2.5 gap-1.5 text-xs font-bold" : "w-full p-2"} flex items-center justify-center bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl shadow-sm shadow-blue-600/20 transition-all cursor-pointer`}
+                  >
+                    <Crown className="w-3.5 h-3.5 flex-shrink-0" />
+                    {isExpanded && <span>Upgrade</span>}
+                  </button>
+                </div>
               </>
             ) : (
               <button
                 onClick={() => setShowAuthModal(true)}
                 title={!isExpanded ? "Sign In" : undefined}
-                className={`w-full flex items-center justify-center ${isExpanded ? "py-2.5 text-sm" : "p-2.5"} bg-slate-900 dark:bg-slate-700 text-white rounded-lg font-medium shadow-lg shadow-slate-900/20 hover:bg-slate-800 dark:hover:bg-slate-600 transition-colors`}
+                className={`w-full flex items-center justify-center ${isExpanded ? "py-2.5 text-sm" : "p-2.5"} bg-slate-900 dark:bg-slate-700 text-white rounded-xl font-medium shadow-lg shadow-slate-900/20 hover:bg-slate-800 dark:hover:bg-slate-600 transition-colors`}
               >
                 {isExpanded ? "Sign In" : <UserIcon className="w-4 h-4 flex-shrink-0" />}
-              </button>
-            )}
-
-            {user && (
-              <button
-                onClick={openPremiumModal}
-                title={!isExpanded ? "Upgrade Plan" : undefined}
-                className={`w-full flex items-center justify-center ${isExpanded ? "py-2 gap-1.5 text-xs font-bold" : "p-2"} bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl shadow-sm shadow-blue-600/20 transition-all cursor-pointer`}
-              >
-                <Crown className="w-3.5 h-3.5 flex-shrink-0" />
-                {isExpanded && <span>Upgrade Plan</span>}
               </button>
             )}
           </div>
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0 flex flex-col h-screen overflow-hidden relative">
-        <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 h-14 flex items-center justify-between gap-2 px-3 sm:px-5 sticky top-0 z-30">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <main className="flex-1 min-w-0 flex flex-col h-[100dvh] overflow-hidden relative">
+        <header className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 min-h-[56px] safe-top flex items-center justify-between gap-2 px-2.5 sm:px-5 sticky top-0 z-30">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               onClick={() => setIsSidebarOpen(true)}
-              className={`${isSidebarOpen ? "lg:hidden" : "block"} p-1.5 -ml-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all shrink-0`}
+              className={`${isSidebarOpen ? "md:hidden" : "flex"} items-center justify-center min-w-[40px] min-h-[40px] -ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all shrink-0`}
               title="Open Sidebar"
+              aria-label="Open Navigation Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -5186,6 +5248,19 @@ const App: React.FC = () => {
                       )}
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleThemeToggle();
+                        setShowUserDropdown(false);
+                      }}
+                      className="sm:hidden w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors text-left"
+                    >
+                      <Moon className="w-4 h-4 text-slate-400 hidden dark:block" />
+                      <Sun className="w-4 h-4 text-slate-400 block dark:hidden" />
+                      <span>Switch Theme</span>
+                    </button>
+
                     <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
 
                     <button
@@ -5217,8 +5292,8 @@ const App: React.FC = () => {
           </div>
         </header>
 
-        <div className={`flex-1 min-h-0 ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-4 sm:p-5 lg:p-6 pb-28 sm:pb-24 custom-scrollbar'}`}>
-          <div className="w-full h-full min-h-0 flex-1 flex flex-col">
+        <div className={`flex-1 min-h-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto p-3 sm:p-5 lg:p-6 pb-24 md:pb-24 custom-scrollbar'}`}>
+          <div className="w-full h-full min-h-0 flex-1 flex flex-col max-w-[1600px] mx-auto">
             <div style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
               <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                 <StudyTimerView 
@@ -5232,6 +5307,56 @@ const App: React.FC = () => {
             {renderContent()}
           </div>
         </div>
+
+        {/* Native Mobile Bottom Tab Navigation (< md only; hidden during full-screen chat/groups/active quiz) */}
+        {mode !== AppMode.TUTOR && mode !== AppMode.GROUPS && mode !== AppMode.GROUP_INVITE && !isQuizOrExamActive && (
+          <nav
+            aria-label="Mobile Navigation"
+            className="md:hidden shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 safe-bottom z-30"
+          >
+            <div className="grid grid-cols-5 h-14 items-center px-1">
+              {[
+                { id: AppMode.DASHBOARD, label: "Home", icon: LayoutDashboard },
+                { id: AppMode.NOTES, label: "Notes", icon: Calendar },
+                { id: AppMode.TUTOR, label: "AI Tutor", icon: MessageCircle },
+                { id: AppMode.QUIZ, label: "Quiz", icon: BrainCircuit },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = mode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setIsSidebarOpen(false);
+                      navigateToMode(tab.id);
+                    }}
+                    className={`flex flex-col items-center justify-center min-h-[48px] gap-0.5 rounded-xl transition-colors ${
+                      active
+                        ? "text-primary-600 dark:text-primary-400 font-bold"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    <Icon className={`w-5 h-5 ${active ? "scale-105" : ""}`} />
+                    <span className="text-[10px] leading-none tracking-tight">{tab.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(true)}
+                className={`flex flex-col items-center justify-center min-h-[48px] gap-0.5 rounded-xl transition-colors ${
+                  isSidebarOpen
+                    ? "text-primary-600 dark:text-primary-400 font-bold"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                <Menu className="w-5 h-5" />
+                <span className="text-[10px] leading-none tracking-tight">Menu</span>
+              </button>
+            </div>
+          </nav>
+        )}
       </main>
 
       {showDashboardTransition && (
@@ -5260,14 +5385,18 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* Floating Daily Streak Hub Widget (hidden during Deep Work Focus, AI Tutor, and Quiz Creator/Active Quizzes) */}
-      {!isDeepWorkActive && mode !== AppMode.TUTOR && mode !== AppMode.QUIZ && !isQuizOrExamActive && (
-        <FloatingStreakWidget
-          userProfile={userProfile}
-          userId={user ? user.uid : null}
-          onProfileUpdate={handleProfileSave}
-        />
-      )}
+      {/* Floating Daily Streak Hub Widget (hidden during Deep Work Focus, AI Tutor, Quiz, or when Mobile/Tablet drawer is open) */}
+      {!isDeepWorkActive &&
+        !(isSidebarOpen && !isDesktopViewport) &&
+        mode !== AppMode.TUTOR &&
+        mode !== AppMode.QUIZ &&
+        !isQuizOrExamActive && (
+          <FloatingStreakWidget
+            userProfile={userProfile}
+            userId={user ? user.uid : null}
+            onProfileUpdate={handleProfileSave}
+          />
+        )}
 
       {/* Deep Work Focus Mode Full-Screen Immersion (Hides non-essential UI, mutes notifications, 25m Pomodoro) */}
       {isDeepWorkActive && (
@@ -5338,26 +5467,30 @@ const App: React.FC = () => {
                 </div>
                 <div className="relative w-20 h-20 rounded-full bg-white/20 backdrop-blur-md border-2 border-white/30 flex items-center justify-center shadow-xl">
                   <UserIcon className="w-10 h-10 text-white" />
-                  <svg className="absolute inset-x-[-4px] inset-y-[-4px] w-[calc(100%+8px)] h-[calc(100%+8px)] -rotate-90">
+                  <svg
+                    viewBox="0 0 88 88"
+                    className="absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] -rotate-90 overflow-visible pointer-events-none"
+                  >
                     <circle
                       cx="44"
                       cy="44"
-                      r="42"
+                      r="41"
                       fill="transparent"
-                      stroke="rgba(255,255,255,0.1)"
+                      stroke="rgba(255,255,255,0.18)"
                       strokeWidth="4"
                     />
                     <circle
                       cx="44"
                       cy="44"
-                      r="42"
+                      r="41"
                       fill="transparent"
                       stroke="white"
                       strokeWidth="4"
-                      strokeDasharray={263.89}
+                      strokeLinecap="round"
+                      strokeDasharray={257.61}
                       strokeDashoffset={
-                        263.89 -
-                        (263.89 * calculateProfileCompletion(userProfile)) / 100
+                        257.61 -
+                        (257.61 * calculateProfileCompletion(userProfile)) / 100
                       }
                       className="transition-all duration-1000 ease-out"
                     />

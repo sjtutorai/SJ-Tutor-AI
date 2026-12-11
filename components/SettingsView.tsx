@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { UserProfile, UserSettings, SJTUTOR_AVATAR } from '../types';
 import { SettingsService } from '../services/settingsService';
 import { calculateTrialInfo } from './TrialTimerWidget';
@@ -409,8 +409,8 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
           <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
             <h3 className="text-xl font-bold text-slate-800 dark:text-white border-b border-slate-100 dark:border-slate-700 pb-2">Account Settings</h3>
             
-            <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-4">
-               <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-primary-500 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+            <div className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row sm:items-center gap-4">
+               <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-primary-500 bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
                  <img 
                    src={userProfile.photoURL || SJTUTOR_AVATAR} 
                    alt="Profile" 
@@ -422,10 +422,10 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
                    }}
                  />
                </div>
-               <div className="flex-1">
-                 <h4 className="font-bold text-slate-800 dark:text-white text-lg">{userProfile.displayName || 'Scholar'}</h4>
-                 <p className="text-sm text-slate-500 dark:text-slate-400">{userProfile.institution}</p>
-                 <div className="flex items-center gap-3 mt-1">
+               <div className="flex-1 min-w-0">
+                 <h4 className="font-bold text-slate-800 dark:text-white text-lg truncate">{userProfile.displayName || 'Scholar'}</h4>
+                 <p className="text-sm text-slate-500 dark:text-slate-400 truncate">{userProfile.institution}</p>
+                 <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mt-1.5">
                    {(() => {
                      const trialInfo = calculateTrialInfo(userProfile, auth.currentUser?.uid);
                      const hasUnlimited = !trialInfo.isExpired;
@@ -1820,7 +1820,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
                         </h2>
                         <p className="text-slate-400 text-sm mb-6">
                            {userProfile.isGoogleFreeYear && userProfile.planType === 'Achiever'
-                             ? `Unlocked via Google Login — Most Featured Achiever Plan free for 1 full year (${trialInfo.daysLeft} days remaining). Unlimited AI generations, Turbo Speed & 24/7 Priority Support.`
+                             ? `Unlocked via Google Login — Most Featured Achiever Plan free for 1 full year (${trialInfo.days} days remaining). Unlimited AI generations, Turbo Speed & 24/7 Priority Support.`
                              : isPro 
                              ? 'Unlimited access to all AI models and advanced learning tools.' 
                              : isTrialActive 
@@ -2066,13 +2066,13 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
   };
 
   return (
-    <div className="flex flex-col md:flex-row min-h-[calc(100vh-100px)] w-full bg-white dark:bg-slate-900 rounded-2xl md:rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors duration-300">
+    <div className="flex flex-col md:flex-row min-h-[calc(100dvh-100px)] w-full max-w-6xl mx-auto bg-white dark:bg-slate-900 rounded-2xl md:rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors duration-300">
       {/* Sidebar / Tabs */}
-      <div className="w-full md:w-72 lg:w-80 bg-slate-50/60 dark:bg-slate-900/60 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 flex md:flex-col overflow-x-auto md:overflow-y-auto shrink-0">
+      <div className="w-full md:w-64 lg:w-72 xl:w-80 bg-slate-50/60 dark:bg-slate-900/60 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 flex md:flex-col overflow-x-auto md:overflow-y-auto no-scrollbar shrink-0">
          <div className="p-5 md:p-6 font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-wider hidden md:block">
             Settings Menu
          </div>
-         <div className="flex md:flex-col p-2 md:p-3 gap-1 w-full">
+         <div className="flex md:flex-col p-2 md:p-3 gap-1 w-max md:w-full">
            {tabs.map((tab) => {
              const Icon = tab.icon;
              const isActive = activeTab === tab.id;
@@ -2080,7 +2080,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
                <button
                  key={tab.id}
                  onClick={() => setActiveTab(tab.id)}
-                 className={`flex items-center gap-3 px-4 md:px-5 py-3 md:py-3.5 rounded-xl text-sm font-semibold transition-all whitespace-nowrap md:whitespace-normal text-left ${
+                 className={`flex items-center gap-2.5 md:gap-3 px-3.5 md:px-5 py-2.5 md:py-3.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap md:whitespace-normal text-left shrink-0 ${
                    isActive 
                      ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-400 font-bold border border-primary-200 dark:border-primary-800/60 shadow-xs' 
                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -2095,7 +2095,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
       </div>
 
       {/* Content Area */}
-      <div className="flex-1 overflow-y-auto p-5 md:p-8 lg:p-10 relative bg-white dark:bg-slate-900 custom-scrollbar">
+      <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 md:p-8 lg:p-10 relative bg-white dark:bg-slate-900 custom-scrollbar">
          {(() => {
            const completion = calculateProfileCompletion(userProfile);
            const isProfileComplete = completion >= 100 || !!userProfile.isRegisteredInFirestore || !!userProfile.hasCompletedOnboarding;
@@ -2132,7 +2132,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
 
          {/* Floating Save Bar (sticky so it stays visible while scrolling) */}
          {hasChanges && (
-            <div className="sticky bottom-4 mx-auto w-fit mt-6 bg-slate-800 dark:bg-slate-700 text-white px-6 py-3 rounded-full shadow-xl flex items-center gap-4 animate-in slide-in-from-bottom-4 z-20">
+            <div className="sticky bottom-4 mx-auto w-fit max-w-full mt-6 bg-slate-800 dark:bg-slate-700 text-white px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl sm:rounded-full shadow-xl flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 animate-in slide-in-from-bottom-4 z-20">
                <span className="text-sm font-medium">You have unsaved changes</span>
                <div className="flex items-center gap-2">
                  <button 

@@ -1046,7 +1046,7 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
               className={`flex-1 min-h-0 flex flex-col relative ${!activeChatId ? "hidden md:flex items-center justify-center" : "flex"} ${
                 hasBg ? "" : "bg-white dark:bg-slate-900"
               } overflow-hidden ${
-                isEnlarged ? "fixed inset-0 z-[100] h-screen w-screen bg-white dark:bg-slate-950 flex" : ""
+                isEnlarged ? "fixed inset-0 z-[100] h-[100dvh] w-full bg-white dark:bg-slate-950 flex" : ""
               }`}
               style={{
                 background: currentChatBg?.bgColor || undefined,

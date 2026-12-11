@@ -359,6 +359,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
     'WEEKLY' | 'DAILY' | 'CALENDAR' | 'SUBJECT' | 'ANALYTICS'
   >('WEEKLY');
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>('Monday');
+  const [weeklyMobileFilter, setWeeklyMobileFilter] = useState<DayOfWeek | 'ALL'>('Monday');
   const [calendarWeekOffset, setCalendarWeekOffset] = useState(0);
 
   // Modals
@@ -1399,23 +1400,23 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
         className="max-w-5xl mx-auto space-y-6"
       >
         {/* Top Bar with Back Button + Step Progress */}
-        <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-700 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-            <div>
+        <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-700 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-5">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 {timetables.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setScreenMode('DASHBOARD')}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
+                    className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer shrink-0"
                     title="Back to Timetable Dashboard"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                 )}
-                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-primary-600" />
-                  <span>
+                <h2 className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2 truncate">
+                  <Sparkles className="w-5 h-5 text-primary-600 shrink-0" />
+                  <span className="truncate">
                     {editingTimetableId ? 'Edit Smart Study Timetable' : 'AI Smart Timetable Wizard'}
                   </span>
                 </h2>
@@ -1425,13 +1426,13 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
               </p>
             </div>
 
-            <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 rounded-full border border-indigo-200/60 dark:border-indigo-800/60">
+            <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 rounded-full border border-indigo-200/60 dark:border-indigo-800/60 shrink-0">
               {Math.round((wizardStep / 6) * 100)}% Configured
             </div>
           </div>
 
-          {/* Stepper Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+          {/* Stepper Bar — Horizontal Swipeable Strip on Phones, Grid on Tablets/Desktop */}
+          <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2 pb-1 sm:pb-0">
             {stepTitles.map((s) => {
               const isCurrent = wizardStep === s.step;
               const isDone = wizardStep > s.step;
@@ -1440,7 +1441,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                   key={s.step}
                   type="button"
                   onClick={() => setWizardStep(s.step)}
-                  className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
+                  className={`min-w-[112px] sm:min-w-0 shrink-0 text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
                     isCurrent
                       ? 'bg-primary-50/90 dark:bg-primary-950/40 border-primary-500 text-primary-800 dark:text-primary-300 shadow-2xs'
                       : isDone
@@ -1462,7 +1463,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
         </div>
 
         {generationError && (
-          <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
               <span>{generationError}</span>
@@ -1470,7 +1471,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
             <button
               type="button"
               onClick={handleGenerateSmartTimetable}
-              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 cursor-pointer"
             >
               Retry Now
             </button>
@@ -1485,7 +1486,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -18 }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 space-y-6"
+            className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6 space-y-5 sm:space-y-6"
           >
             {/* STEP 1: BASIC INFORMATION & TEMPLATES */}
             {wizardStep === 1 && (
@@ -1733,7 +1734,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                           layout
                           className={`p-3.5 rounded-2xl border ${pal.border} ${pal.lightBg} flex flex-wrap items-center justify-between gap-3`}
                         >
-                          <div className="flex items-center gap-3 min-w-[180px]">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <div className="flex flex-col gap-0.5">
                               <button
                                 type="button"
@@ -1979,7 +1980,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                   <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                     Interactive Weekly Availability Selector (Monday – Sunday)
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 sm:gap-2">
                     {DAYS_OF_WEEK.map((day) => {
                       const active = availability.preferredDays.includes(day);
                       return (
@@ -1994,13 +1995,13 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                                 : [...prev.preferredDays, day],
                             }))
                           }
-                          className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                          className={`py-2.5 px-2 sm:px-3 min-h-[42px] rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
                             active
                               ? 'bg-primary-50 dark:bg-primary-950/40 border-primary-500 text-primary-700 dark:text-primary-300 shadow-2xs'
                               : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400'
                           }`}
                         >
-                          {active && <Check className="w-3.5 h-3.5 text-primary-600" />}
+                          {active && <Check className="w-3.5 h-3.5 text-primary-600 shrink-0" />}
                           <span>{day.slice(0, 3)}</span>
                         </button>
                       );
@@ -2009,7 +2010,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                 </div>
 
                 {/* Time of Day Availability Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                   {[
                     { key: 'morningAvailable', label: 'Morning (5–11 AM)', icon: Sun },
                     { key: 'afternoonAvailable', label: 'Afternoon (12–4 PM)', icon: Coffee },
@@ -2259,7 +2260,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                   <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                     Preferred Study Session Duration
                   </label>
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                     {([25, 30, 45, 60, 90] as const).map((mins) => (
                       <button
                         key={mins}
@@ -2736,22 +2737,22 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
   // RENDER 4: GENERATED TIMETABLE DASHBOARD
   // ---------------------------------------------------------------------------
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 w-full min-w-0">
       {/* HEADER & TIMETABLE SELECTOR BAR */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 relative overflow-hidden"
+        className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6 relative overflow-hidden"
       >
         <div className="absolute -top-24 -right-24 w-72 h-72 bg-gradient-to-br from-blue-500/10 via-indigo-500/10 to-violet-500/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800 text-[10px] font-extrabold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-2">
-              <Sparkles className="w-3 h-3 text-indigo-500" />
-              <span>Active Smart Schedule • {activeTimetable.planType}</span>
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800 text-[10px] font-extrabold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-2 max-w-full">
+              <Sparkles className="w-3 h-3 text-indigo-500 shrink-0" />
+              <span className="truncate">Active Smart Schedule • {activeTimetable.planType}</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Your Personalised Study Timetable
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -2760,17 +2761,19 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
           </div>
 
           {/* Action Toolbar */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             {/* Timetable Switcher */}
-            <div className="relative">
+            <div className="relative col-span-2 sm:col-span-1">
               <button
                 type="button"
                 onClick={() => setIsManageTimetablesOpen((o) => !o)}
-                className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-800 dark:text-white flex items-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-800 dark:text-white flex items-center justify-between sm:justify-start gap-2 cursor-pointer"
               >
-                <Layers className="w-4 h-4 text-primary-600" />
-                <span className="max-w-[150px] truncate">{activeTimetable.name}</span>
-                <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[9px] font-black">
+                <span className="flex items-center gap-2 min-w-0">
+                  <Layers className="w-4 h-4 text-primary-600 shrink-0" />
+                  <span className="sm:max-w-[150px] truncate">{activeTimetable.name}</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[9px] font-black shrink-0">
                   ACTIVE
                 </span>
               </button>
@@ -2781,21 +2784,10 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
               whileHover={{ y: -2, scale: 1.02 }}
               whileTap={{ scale: 0.97 }}
               onClick={() => setIsAddSessionModalOpen(true)}
-              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer group"
+              className="min-h-[44px] px-3 sm:px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer group"
             >
-              <Plus className="w-4 h-4 text-primary-600 group-hover:rotate-90 transition-transform" />
+              <Plus className="w-4 h-4 text-primary-600 group-hover:rotate-90 transition-transform shrink-0" />
               <span>+ Session</span>
-            </motion.button>
-
-            <motion.button
-              type="button"
-              whileHover={{ y: -2, scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setIsImproveModalOpen(true)}
-              className="btn-glow-border px-4 py-2.5 rounded-xl bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer group"
-            >
-              <Sparkles className="w-3.5 h-3.5 group-hover:rotate-12 group-hover:scale-110 transition-transform" />
-              <span>✨ Improve My Timetable</span>
             </motion.button>
 
             {/* Export Menu */}
@@ -2803,9 +2795,9 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
               <button
                 type="button"
                 onClick={() => setIsExportMenuOpen((o) => !o)}
-                className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                className="w-full min-h-[44px] px-3 sm:px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 shrink-0" />
                 <span>Export</span>
               </button>
 
@@ -2857,11 +2849,22 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                 </div>
               )}
             </div>
+
+            <motion.button
+              type="button"
+              whileHover={{ y: -2, scale: 1.02 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => setIsImproveModalOpen(true)}
+              className="col-span-2 sm:col-span-1 btn-glow-border min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md cursor-pointer group"
+            >
+              <Sparkles className="w-3.5 h-3.5 group-hover:rotate-12 group-hover:scale-110 transition-transform shrink-0" />
+              <span>Improve Timetable</span>
+            </motion.button>
           </div>
         </div>
 
         {/* 6 TOP KPI CARDS */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-6 pt-5 border-t border-slate-100 dark:border-slate-700/70">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3 mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-slate-100 dark:border-slate-700/70">
           <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700">
             <div className="text-[10px] font-bold text-slate-400 uppercase">Timetable</div>
             <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
@@ -3120,14 +3123,14 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
       </AnimatePresence>
 
       {/* VIEW SELECTOR BAR: WEEKLY | DAILY | CALENDAR | SUBJECT | ANALYTICS */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-800 p-2 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 bg-white dark:bg-slate-800 p-1.5 sm:p-2 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xs">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {[
-            { id: 'WEEKLY', label: 'Weekly View', icon: Calendar },
-            { id: 'DAILY', label: 'Daily View', icon: Clock },
-            { id: 'CALENDAR', label: 'Calendar View', icon: Layers },
-            { id: 'SUBJECT', label: 'Subject View', icon: BookOpen },
-            { id: 'ANALYTICS', label: 'Study Analytics', icon: BarChart3 },
+            { id: 'WEEKLY', label: 'Weekly View', shortLabel: 'Weekly', icon: Calendar },
+            { id: 'DAILY', label: 'Daily View', shortLabel: 'Daily', icon: Clock },
+            { id: 'CALENDAR', label: 'Calendar View', shortLabel: 'Calendar', icon: Layers },
+            { id: 'SUBJECT', label: 'Subject View', shortLabel: 'Subjects', icon: BookOpen },
+            { id: 'ANALYTICS', label: 'Study Analytics', shortLabel: 'Analytics', icon: BarChart3 },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = dashboardView === tab.id;
@@ -3136,7 +3139,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                 key={tab.id}
                 type="button"
                 onClick={() => setDashboardView(tab.id as any)}
-                className={`relative px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
+                className={`relative px-3 sm:px-4 py-2.5 sm:py-2 min-h-[42px] rounded-xl text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
                     ? 'text-primary-700 dark:text-primary-300'
                     : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -3149,25 +3152,66 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                     className="absolute inset-0 bg-primary-50 dark:bg-primary-950/50 border border-primary-200 dark:border-primary-800 rounded-xl -z-10"
                   />
                 )}
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">{tab.shortLabel}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="text-[11px] font-semibold text-slate-400 px-3 hidden md:block">
-          Tip: Drag & drop cards across days or click any session to edit, set reminders, or mark completed.
+        <div className="text-[11px] font-semibold text-slate-400 px-3 hidden xl:block shrink-0">
+          Tip: Drag &amp; drop cards across days or click any session to edit, set reminders, or mark completed.
         </div>
       </div>
 
-      {/* 1. WEEKLY VIEW (MON - SUN GRID WITH DRAG & DROP) */}
+      {/* 1. WEEKLY VIEW — Adaptive Mobile Day Picker (< xl) + Full 7-Day Board (xl+) */}
       {dashboardView === 'WEEKLY' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 gap-3">
+        <div className="space-y-3">
+          {/* Mobile / Tablet Day Switcher Strip (hidden on xl+ where all 7 days show side-by-side) */}
+          <div className="xl:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            {DAYS_OF_WEEK.map((day) => {
+              const count = activeTimetable.sessions.filter(
+                (s) => s.day === day && s.sessionType !== 'Break'
+              ).length;
+              const isSelected = weeklyMobileFilter === day;
+              return (
+                <button
+                  key={`mobile-tab-${day}`}
+                  type="button"
+                  onClick={() => setWeeklyMobileFilter(day)}
+                  className={`px-3 py-2 min-h-[42px] rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-primary-600 text-white border-primary-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span>{day.slice(0, 3)}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setWeeklyMobileFilter('ALL')}
+              className={`px-3 py-2 min-h-[42px] rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 border transition cursor-pointer ${
+                weeklyMobileFilter === 'ALL'
+                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              All 7 Days
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7 gap-3">
           {DAYS_OF_WEEK.map((day) => {
             const daySessions = activeTimetable.sessions
               .filter((s) => s.day === day)
               .sort((a, b) => parseTimeToMins(a.startTime) - parseTimeToMins(b.startTime));
+            const isHiddenOnCompact = weeklyMobileFilter !== 'ALL' && weeklyMobileFilter !== day;
 
             return (
               <div
@@ -3179,7 +3223,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                     setDraggedSessionId(null);
                   }
                 }}
-                className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 flex flex-col min-h-[360px]"
+                className={`${isHiddenOnCompact ? 'hidden xl:flex' : 'flex'} bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3.5 sm:p-3 flex-col min-h-[220px] xl:min-h-[360px]`}
               >
                 <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-700">
                   <div>
@@ -3275,26 +3319,28 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
       {/* 2. DAILY VIEW (VERTICAL TIMELINE FOR SELECTED DAY) */}
       {dashboardView === 'DAILY' && (
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
+        <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-700 p-4 sm:p-6 space-y-5 sm:space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
               {DAYS_OF_WEEK.map((day) => (
                 <button
                   key={day}
                   type="button"
                   onClick={() => setSelectedDay(day)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  className={`px-3 sm:px-3.5 py-2 min-h-[42px] rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition cursor-pointer ${
                     selectedDay === day
                       ? 'bg-primary-600 text-white shadow-xs'
                       : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                   }`}
                 >
-                  {day}
+                  <span className="sm:hidden">{day.slice(0, 3)}</span>
+                  <span className="hidden sm:inline">{day}</span>
                 </button>
               ))}
             </div>
@@ -3305,7 +3351,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                 setSessionForm((prev) => ({ ...prev, day: selectedDay }));
                 setIsAddSessionModalOpen(true);
               }}
-              className="px-3.5 py-2 rounded-xl bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] px-3.5 py-2 rounded-xl bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Add Session to {selectedDay}</span>
@@ -3375,8 +3421,8 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
 
       {/* 3. CALENDAR VIEW */}
       {dashboardView === 'CALENDAR' && (
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-6 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-700 p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                 Monthly / Weekly Schedule Calendar
@@ -3389,28 +3435,28 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
               <button
                 type="button"
                 onClick={() => setCalendarWeekOffset((w) => w - 1)}
-                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setCalendarWeekOffset(0)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="flex-1 sm:flex-none px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 Current Week
               </button>
               <button
                 type="button"
                 onClick={() => setCalendarWeekOffset((w) => w + 1)}
-                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-7 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
             {DAYS_OF_WEEK.map((day, dIdx) => {
               const dateObj = new Date();
               dateObj.setDate(dateObj.getDate() + calendarWeekOffset * 7 + dIdx);
@@ -3420,7 +3466,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
               return (
                 <div
                   key={day}
-                  className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2 min-h-[220px]"
+                  className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2 min-h-[140px] xl:min-h-[220px]"
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-slate-800 pb-1.5">
                     <span className="text-xs font-extrabold text-slate-800 dark:text-white">
@@ -3573,7 +3619,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Weekly Completed vs Planned Study Hours Visual Bar Chart */}
-            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+            <div className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                   Weekly Progress Chart (Completed vs Planned Hours)
@@ -3583,17 +3629,17 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                 </p>
               </div>
 
-              <div className="grid grid-cols-7 gap-3 items-end h-48 pt-6 px-2">
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-3 items-end h-44 sm:h-48 pt-6 px-0.5 sm:px-2">
                 {stats.byDay.map((d) => {
                   const maxH = Math.max(4, ...stats.byDay.map((x) => x.plannedHours));
                   const plannedPct = Math.min(100, Math.round((d.plannedHours / maxH) * 100));
                   const compPct = Math.min(100, Math.round((d.completedHours / maxH) * 100));
                   return (
-                    <div key={d.day} className="flex flex-col items-center gap-2 h-full justify-end">
-                      <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                    <div key={d.day} className="flex flex-col items-center gap-1.5 sm:gap-2 h-full justify-end min-w-0">
+                      <div className="text-[9px] sm:text-[10px] font-bold text-slate-600 dark:text-slate-300 truncate">
                         {d.completedHours}h
                       </div>
-                      <div className="w-full max-w-[34px] h-32 bg-slate-100 dark:bg-slate-900 rounded-xl relative overflow-hidden flex items-end">
+                      <div className="w-full max-w-[28px] sm:max-w-[34px] h-28 sm:h-32 bg-slate-100 dark:bg-slate-900 rounded-xl relative overflow-hidden flex items-end">
                         <div
                           style={{ height: `${plannedPct}%` }}
                           className="w-full bg-indigo-100 dark:bg-indigo-950/60 rounded-t-xl absolute bottom-0"
@@ -3604,7 +3650,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                           className="w-full bg-gradient-to-t from-blue-600 to-violet-500 rounded-t-xl relative z-10"
                         />
                       </div>
-                      <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-400">
+                      <span className="text-[10px] sm:text-[11px] font-extrabold text-slate-600 dark:text-slate-400">
                         {d.shortDay}
                       </span>
                     </div>
@@ -3614,7 +3660,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
             </div>
 
             {/* Subject-Wise Completed Study Distribution & Daily Consistency Heatmap */}
-            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-5">
+            <div className="bg-white dark:bg-slate-800 p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-5">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                   Subject-Wise Completed Study Time
@@ -3631,9 +3677,9 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                     s.plannedMins > 0 ? Math.round((s.completedMins / s.plannedMins) * 100) : 0;
                   return (
                     <div key={s.subject} className="space-y-1">
-                      <div className="flex justify-between text-xs font-bold">
-                        <span className="text-slate-800 dark:text-white">{s.subject}</span>
-                        <span className="text-slate-500">
+                      <div className="flex justify-between gap-2 text-xs font-bold">
+                        <span className="text-slate-800 dark:text-white truncate">{s.subject}</span>
+                        <span className="text-slate-500 shrink-0">
                           {(s.completedMins / 60).toFixed(1)}h / {(s.plannedMins / 60).toFixed(1)}h ({pct}%)
                         </span>
                       </div>
@@ -3654,7 +3700,7 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                 <div className="text-xs font-extrabold text-slate-800 dark:text-white mb-2">
                   Daily Study Activity Heatmap
                 </div>
-                <div className="grid grid-cols-7 gap-2">
+                <div className="grid grid-cols-7 gap-1 sm:gap-2">
                   {stats.byDay.map((d) => {
                     const ratio = d.totalCount > 0 ? d.completedCount / d.totalCount : 0;
                     const heatClass =
@@ -3668,10 +3714,10 @@ export const SmartTimetableGenerator: React.FC<SmartTimetableGeneratorProps> = (
                     return (
                       <div
                         key={d.day}
-                        className={`p-2.5 rounded-xl text-center ${heatClass} transition`}
+                        className={`p-1.5 sm:p-2.5 rounded-xl text-center ${heatClass} transition`}
                       >
-                        <div className="text-[10px] font-black uppercase">{d.shortDay}</div>
-                        <div className="text-xs font-extrabold mt-0.5">
+                        <div className="text-[9px] sm:text-[10px] font-black uppercase">{d.shortDay}</div>
+                        <div className="text-[10px] sm:text-xs font-extrabold mt-0.5">
                           {d.completedCount}/{d.totalCount}
                         </div>
                       </div>

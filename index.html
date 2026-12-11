@@ -3,7 +3,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script>
       // Global error handlers to prevent unhandled exceptions or rejections from bubbling across iframe boundaries as "Script error."
       window.onerror = function(msg, url, line, col, error) {
@@ -356,6 +356,20 @@
         border-radius: 8px;
         overflow: hidden;
         border: 1px solid #e2e8f0;
+      }
+      @media (max-width: 768px) {
+        .markdown-body table {
+          display: block;
+          width: 100%;
+          max-width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+          font-size: 0.8125rem;
+        }
+        .markdown-body th, .markdown-body td {
+          padding: 0.55rem 0.75rem;
+          white-space: nowrap;
+        }
       }
       html.dark .markdown-body table {
         border-color: #374151;

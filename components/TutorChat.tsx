@@ -1443,7 +1443,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
                       /* User Message Bubble (ChatGPT style) */
                       <div className="flex flex-col items-end max-w-[85%] sm:max-w-[78%] group">
                         {editingMessageId === msg.id ? (
-                          <div className="w-full min-w-[280px] sm:min-w-[420px] bg-slate-100 dark:bg-[#2f2f2f] border border-slate-200 dark:border-white/15 p-3.5 rounded-2xl flex flex-col gap-2.5">
+                          <div className="w-full max-w-full sm:min-w-[360px] md:min-w-[420px] bg-slate-100 dark:bg-[#2f2f2f] border border-slate-200 dark:border-white/15 p-3.5 rounded-2xl flex flex-col gap-2.5">
                             <textarea
                               value={editingText}
                               onChange={(e) => setEditingText(e.target.value)}

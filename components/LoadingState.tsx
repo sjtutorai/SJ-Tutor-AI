@@ -288,7 +288,7 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                 transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
                 className="absolute inset-0 rounded-full border border-dashed border-primary-400/40"
               />
-              <svg className="w-full h-full -rotate-90">
+              <svg viewBox="0 0 96 96" className="w-full h-full -rotate-90 overflow-visible">
                 <circle
                   cx="48"
                   cy="48"
@@ -426,7 +426,7 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
         {/* Floating document graphic with progress ring */}
         <div className="relative w-32 h-32 mx-auto mb-8 flex items-center justify-center">
           {/* Progress Ring */}
-          <svg className="absolute inset-0 w-full h-full -rotate-90">
+          <svg viewBox="0 0 128 128" className="absolute inset-0 w-full h-full -rotate-90 overflow-visible">
             <circle
               cx="64"
               cy="64"

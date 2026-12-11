@@ -377,12 +377,13 @@ const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="bg-primary-50 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-800 rounded-2xl p-4 flex items-center justify-between animate-in slide-in-from-top-4 duration-500">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-full border-4 border-white dark:border-slate-800 shadow-sm flex items-center justify-center bg-white dark:bg-slate-900 relative">
-               <svg className="w-10 h-10 -rotate-90">
-                <circle cx="20" cy="20" r="18" fill="transparent" stroke="currentColor" strokeWidth="3" className="text-slate-100 dark:text-slate-800" />
+               <svg viewBox="0 0 40 40" className="w-10 h-10 -rotate-90 overflow-visible">
+                <circle cx="20" cy="20" r="17" fill="transparent" stroke="currentColor" strokeWidth="3" className="text-slate-100 dark:text-slate-800" />
                 <circle
-                  cx="20" cy="20" r="18" fill="transparent" stroke="currentColor" strokeWidth="3" 
-                  strokeDasharray={113}
-                  strokeDashoffset={113 - (113 * completionPercentage) / 100}
+                  cx="20" cy="20" r="17" fill="transparent" stroke="currentColor" strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray={106.81}
+                  strokeDashoffset={106.81 - (106.81 * completionPercentage) / 100}
                   className="text-primary-500"
                 />
                </svg>
@@ -442,7 +443,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 
                 {/* Completion Progress Overlay */}
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <svg className="w-full h-full -rotate-90">
+                  <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90 overflow-visible">
                     <circle
                       cx="64"
                       cy="64"
@@ -459,8 +460,9 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                       fill="transparent"
                       stroke="currentColor"
                       strokeWidth="4"
-                      strokeDasharray={377}
-                      strokeDashoffset={377 - (377 * completionPercentage) / 100}
+                      strokeLinecap="round"
+                      strokeDasharray={376.99}
+                      strokeDashoffset={376.99 - (376.99 * completionPercentage) / 100}
                       className={`${completionPercentage === 100 ? 'text-emerald-500' : 'text-primary-500'} transition-all duration-1000 ease-out`}
                     />
                   </svg>
@@ -497,7 +499,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
             )}
             <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
               <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
-                Lv.{levelInfo.level} • {levelInfo.rank.name}
+                Lv.{levelInfo.level} • {levelInfo.rank}
               </span>
               {equippedAccessory && (
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-white bg-gradient-to-r ${equippedAccessory.previewClass}`}>
@@ -530,7 +532,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                  <span className="text-slate-500">Plan</span>
                  <span className="font-semibold px-2 py-0.5 rounded text-xs text-primary-600 bg-primary-50">
                     {formData.isGoogleFreeYear && formData.planType === 'Achiever'
-                      ? `Achiever Plan (1 Yr Free • ${calculateTrialInfo(formData).daysLeft}d left)`
+                      ? `Achiever Plan (1 Yr Free • ${calculateTrialInfo(formData).days}d left)`
                       : formData.planType && formData.planType !== 'Free'
                       ? `${formData.planType} Plan`
                       : !calculateTrialInfo(formData).isExpired
@@ -767,7 +769,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
             <>
           
           {/* Section 1: Personal Details */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
              <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-50">
                <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center">
                  <User className="w-5 h-5 text-blue-600" />
@@ -865,7 +867,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Section 2: Account & Academic */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
              <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-50">
                <div className="w-10 h-10 rounded-full bg-purple-50 flex items-center justify-center">
                  <Briefcase className="w-5 h-5 text-purple-600" />
@@ -1002,7 +1004,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Section 3: Learning Preferences */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
              <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-50">
                <div className="flex items-center gap-3">
                  <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center">

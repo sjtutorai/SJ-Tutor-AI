@@ -137,6 +137,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   const [newDate, setNewDate] = useState('');
   const [newTime, setNewTime] = useState('');
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [mobileEditorTab, setMobileEditorTab] = useState<'write' | 'preview'>('write');
 
   // Voice-to-Text Dictation States & MediaRecorder
   const [isRecording, setIsRecording] = useState(false);
@@ -827,13 +828,13 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Navigation Tabs */}
-      <div className="flex p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs relative">
+    <div className="space-y-4 sm:space-y-6 max-w-6xl mx-auto w-full min-w-0">
+      {/* Navigation Tabs — Native Mobile Segmented Control, Spacious Desktop Bar */}
+      <div className="grid grid-cols-3 p-1 sm:p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs relative gap-1">
         {[
-          { id: 'NOTES', label: 'Study Notes & Folders', icon: StickyNote },
-          { id: 'REMINDERS', label: 'Study Tasks', icon: Bell },
-          { id: 'TIMETABLE', label: 'Exam Planner', icon: Calendar },
+          { id: 'NOTES', label: 'Study Notes & Folders', shortLabel: 'Notes', icon: StickyNote },
+          { id: 'REMINDERS', label: 'Study Tasks', shortLabel: 'Tasks', icon: Bell },
+          { id: 'TIMETABLE', label: 'Exam Planner', shortLabel: 'Schedule', icon: Calendar },
         ].map((tab) => {
           const Icon = tab.icon;
           const isCurrent = activeTab === tab.id;
@@ -841,7 +842,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
             <button 
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`relative flex-1 py-3 text-xs font-bold flex items-center justify-center gap-2 rounded-xl transition-colors z-10 cursor-pointer ${
+              className={`relative min-h-[44px] px-2 sm:px-3 py-2.5 sm:py-3 text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl transition-colors z-10 cursor-pointer ${
                 isCurrent 
                   ? 'text-primary-700 dark:text-primary-300' 
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
@@ -854,81 +855,84 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   className="absolute inset-0 bg-primary-50 dark:bg-primary-900/35 border border-primary-200/70 dark:border-primary-800/60 rounded-xl shadow-xs"
                 />
               )}
-              <Icon className="w-4 h-4 relative z-10" />
-              <span className="relative z-10">{tab.label}</span>
+              <Icon className="w-4 h-4 shrink-0 relative z-10" />
+              <span className="relative z-10 sm:hidden truncate">{tab.shortLabel}</span>
+              <span className="relative z-10 hidden sm:inline truncate">{tab.label}</span>
             </button>
           );
         })}
       </div>
 
-      <div className="min-h-[600px]">
+      <div className="min-h-[420px] sm:min-h-[600px]">
         {activeTab === 'NOTES' && (
           <div className="animate-in fade-in duration-300">
             
             {/* TOP BAR / ACTIONS */}
             {viewMode !== 'EDITOR' && viewMode !== 'AI_GENERATOR' && (
-              <div className="space-y-4 mb-6">
+              <div className="space-y-3 sm:space-y-4 mb-5 sm:mb-6">
                 
                 {/* Search & Main Actions */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                  <div className="flex-1 relative">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="flex-1 relative min-w-0">
                     <input 
                       type="text" 
-                      placeholder="Search across all notes, categories, and topics..." 
+                      placeholder="Search notes, folders, topics..." 
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 text-sm text-slate-800 dark:text-white"
+                      className="w-full pl-10 pr-4 py-2.5 min-h-[44px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 text-sm text-slate-800 dark:text-white"
                     />
-                    <Folder className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+                    <Folder className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     {/* View Switcher: Folders Hub vs Notes List */}
-                    <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                    <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl grid grid-cols-2 sm:flex items-center border border-slate-200 dark:border-slate-700 text-xs font-semibold">
                       <button
                         onClick={() => { setSelectedFolder(null); setViewMode('FOLDERS'); }}
-                        className={`px-3 py-1.5 rounded-lg transition ${viewMode === 'FOLDERS' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+                        className={`px-3 py-2 sm:py-1.5 rounded-lg transition text-center ${viewMode === 'FOLDERS' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
                       >
                         Folders Hub
                       </button>
                       <button
                         onClick={() => setViewMode('LIST')}
-                        className={`px-3 py-1.5 rounded-lg transition ${viewMode === 'LIST' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+                        className={`px-3 py-2 sm:py-1.5 rounded-lg transition text-center ${viewMode === 'LIST' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
                       >
                         All Notes
                       </button>
                     </div>
 
-                    <motion.button 
-                      whileHover={{ y: -2, scale: 1.02 }}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={openCreateFolderModal}
-                      className="px-3.5 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer group"
-                      title="Create a new study category/folder"
-                    >
-                      <FolderPlus className="w-4 h-4 text-primary-600 dark:text-primary-400 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" />
-                      <span>+ New Folder</span>
-                    </motion.button>
+                    <div className="grid grid-cols-3 sm:flex items-center gap-2">
+                      <motion.button 
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={openCreateFolderModal}
+                        className="px-2.5 sm:px-3.5 py-2.5 min-h-[44px] bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer group"
+                        title="Create a new study category/folder"
+                      >
+                        <FolderPlus className="w-4 h-4 shrink-0 text-primary-600 dark:text-primary-400 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" />
+                        <span className="truncate"><span className="sm:hidden">Folder</span><span className="hidden sm:inline">+ New Folder</span></span>
+                      </motion.button>
 
-                    <motion.button 
-                      whileHover={{ y: -2, scale: 1.03 }}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={() => setViewMode('AI_GENERATOR')} 
-                      className="btn-glow-border px-4 py-2.5 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer group"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" /> 
-                      <span className="hidden sm:inline">AI Notes</span>
-                    </motion.button>
+                      <motion.button 
+                        whileHover={{ y: -2, scale: 1.03 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => setViewMode('AI_GENERATOR')} 
+                        className="btn-glow-border px-2.5 sm:px-4 py-2.5 min-h-[44px] bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer group"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0 group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" /> 
+                        <span className="truncate">AI Notes</span>
+                      </motion.button>
 
-                    <motion.button 
-                      whileHover={{ y: -2, scale: 1.03 }}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={() => handleCreateNote('Blank', selectedFolder || undefined)} 
-                      className="btn-glow-border px-4 py-2.5 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer group"
-                    >
-                      <Plus className="w-4 h-4 group-hover:rotate-90 group-hover:scale-110 transition-transform duration-300" /> 
-                      <span>New Note</span>
-                    </motion.button>
+                      <motion.button 
+                        whileHover={{ y: -2, scale: 1.03 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => handleCreateNote('Blank', selectedFolder || undefined)} 
+                        className="btn-glow-border px-2.5 sm:px-4 py-2.5 min-h-[44px] bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer group"
+                      >
+                        <Plus className="w-4 h-4 shrink-0 group-hover:rotate-90 group-hover:scale-110 transition-transform duration-300" /> 
+                        <span className="truncate"><span className="sm:hidden">Note</span><span className="hidden sm:inline">New Note</span></span>
+                      </motion.button>
+                    </div>
                   </div>
                 </div>
 
@@ -1117,17 +1121,17 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   </div>
 
                   {/* Filter by Status */}
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-1 text-xs">
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 max-w-full">
+                    <div className="flex items-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-1 text-xs shrink-0">
                       {(['ALL', 'New', 'Revised', 'Mastered'] as const).map((st) => (
                         <button
                           key={st}
                           onClick={() => setStatusFilter(st)}
-                          className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                          className={`px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition ${
                             statusFilter === st ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-bold' : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
-                          {st === 'ALL' ? 'All Status' : st}
+                          {st === 'ALL' ? 'All' : st}
                         </button>
                       ))}
                     </div>
@@ -1136,7 +1140,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                       <select 
                         value={selectedTag || ''}
                         onChange={(e) => setSelectedTag(e.target.value || null)}
-                        className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-xs text-slate-700 dark:text-slate-200"
+                        className="px-3 py-1.5 min-h-[36px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-xs text-slate-700 dark:text-slate-200 shrink-0"
                       >
                         <option value="">All Tags</option>
                         {allTags.map(tag => (
@@ -1272,19 +1276,19 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
             {/* EDITOR VIEW */}
             {viewMode === 'EDITOR' && editingNote && (
-              <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden animate-in zoom-in-95 duration-300">
+              <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden animate-in zoom-in-95 duration-300">
                 {/* Editor Header */}
-                <div className="px-6 py-4 bg-white dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 flex flex-wrap justify-between items-center gap-3">
-                  <div className="flex items-center gap-3 flex-1 min-w-[280px]">
+                <div className="px-3.5 sm:px-6 py-3.5 sm:py-4 bg-white dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3">
+                  <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
                     <button 
                       onClick={() => setViewMode('LIST')} 
-                      className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition"
+                      className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition shrink-0"
                       title="Back to notes list"
                     >
                       <X className="w-5 h-5 text-slate-400" />
                     </button>
                     
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                       <input 
                         type="text" 
                         value={editingNote.title} 
@@ -1492,36 +1496,64 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                 })()}
 
                 {/* AI Actions Quick Bar */}
-                <div className="px-6 py-2 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700 flex items-center gap-2 overflow-x-auto text-xs">
-                  <span className="font-bold text-slate-400 flex items-center gap-1 text-[11px] uppercase tracking-wider">
-                    <Sparkles className="w-3 h-3 text-primary-500" /> AI Assistant:
+                <div className="px-3.5 sm:px-6 py-2 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
+                  <span className="font-bold text-slate-400 flex items-center gap-1 text-[11px] uppercase tracking-wider shrink-0">
+                    <Sparkles className="w-3 h-3 text-primary-500" /> AI:
                   </span>
-                  <button onClick={() => handleAiAction('summarize')} className="px-2.5 py-1 bg-white dark:bg-slate-800 text-primary-700 dark:text-primary-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-primary-50">
+                  <button onClick={() => handleAiAction('summarize')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-primary-700 dark:text-primary-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-primary-50">
                     Summarize
                   </button>
-                  <button onClick={() => handleAiAction('simplify')} className="px-2.5 py-1 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-blue-50">
+                  <button onClick={() => handleAiAction('simplify')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-blue-50">
                     Simplify
                   </button>
-                  <button onClick={() => handleAiAction('mcq')} className="px-2.5 py-1 bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-purple-50">
+                  <button onClick={() => handleAiAction('mcq')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-purple-50">
                     Generate MCQs
                   </button>
-                  <button onClick={() => handleAiAction('translate')} className="px-2.5 py-1 bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-amber-50">
+                  <button onClick={() => handleAiAction('translate')} className="px-2.5 py-1.5 min-h-[34px] shrink-0 bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-amber-50">
                     Translate (Hindi)
                   </button>
                 </div>
 
-                {/* Editor Body */}
-                <div className="flex flex-col md:flex-row h-[500px]">
+                {/* Mobile Write / Preview Segmented Switcher (< md only) */}
+                <div className="md:hidden px-3.5 py-2 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700">
+                  <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setMobileEditorTab('write')}
+                      className={`py-2 rounded-lg transition ${
+                        mobileEditorTab === 'write'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      Write Note
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileEditorTab('preview')}
+                      className={`py-2 rounded-lg transition ${
+                        mobileEditorTab === 'preview'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      Live Preview
+                    </button>
+                  </div>
+                </div>
+
+                {/* Editor Body — Single-pane tab view on mobile, side-by-side split on md+ */}
+                <div className="flex flex-col md:flex-row min-h-[360px] h-[55dvh] md:h-[520px] lg:h-[580px]">
                   {/* Markdown Editor */}
                   <textarea 
                     value={editingNote.content}
                     onChange={(e) => setEditingNote({...editingNote, content: e.target.value})}
                     placeholder="Write your study notes here..."
-                    className="flex-1 p-6 bg-transparent outline-none resize-none dark:text-slate-200 border-r border-slate-100 dark:border-slate-700 font-mono text-sm leading-relaxed"
+                    className={`${mobileEditorTab === 'write' ? 'block' : 'hidden'} md:block flex-1 p-4 sm:p-6 bg-transparent outline-none resize-none dark:text-slate-200 md:border-r border-slate-100 dark:border-slate-700 font-mono text-sm leading-relaxed`}
                   />
                   
                   {/* Live Preview */}
-                  <div className="flex-1 p-6 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/20 custom-scrollbar">
+                  <div className={`${mobileEditorTab === 'preview' ? 'block' : 'hidden'} md:block flex-1 p-4 sm:p-6 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/20 custom-scrollbar`}>
                     <div className="prose prose-sm dark:prose-invert max-w-none markdown-body">
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{editingNote.content || '*No content yet*'}</ReactMarkdown>
                     </div>
@@ -1529,7 +1561,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                 </div>
 
                 {/* Editor Footer */}
-                <div className="px-6 py-3 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center text-xs font-semibold text-slate-500">
+                <div className="px-3.5 sm:px-6 py-3 border-t border-slate-100 dark:border-slate-700 flex flex-wrap justify-between items-center gap-2 text-xs font-semibold text-slate-500">
                   <div className="flex items-center gap-4">
                     <div className="flex items-center gap-1.5">
                       <span>Status:</span>
@@ -1934,30 +1966,30 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
         {/* --- REMINDERS TAB --- */}
         {activeTab === 'REMINDERS' && (
           <div className="max-w-3xl mx-auto animate-in fade-in duration-300">
-            <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 mb-6">
-              <h3 className="font-bold text-base text-slate-800 dark:text-white mb-4 flex items-center gap-2">
+            <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6 mb-5 sm:mb-6">
+              <h3 className="font-bold text-base text-slate-800 dark:text-white mb-3.5 sm:mb-4 flex items-center gap-2">
                 <Plus className="w-4 h-4 text-primary-500" /> Add New Study Task
               </h3>
-              <div className="flex flex-col sm:flex-row gap-3">
+              <div className="flex flex-col md:flex-row gap-2.5 sm:gap-3">
                 <input 
                   type="text" 
                   value={newReminder}
                   onChange={e => setNewReminder(e.target.value)}
                   placeholder="e.g. Revise Calculus Chapter 4 exercises..."
-                  className="flex-1 px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-sm dark:text-white"
+                  className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-sm dark:text-white"
                 />
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 md:flex gap-2">
                   <input 
                     type="date" 
                     value={newDate}
                     onChange={e => setNewDate(e.target.value)}
-                    className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-600 dark:text-slate-300 text-xs"
+                    className="w-full min-w-0 px-3 py-2.5 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-600 dark:text-slate-300 text-xs"
                   />
                   <input 
                     type="time" 
                     value={newTime}
                     onChange={e => setNewTime(e.target.value)}
-                    className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-600 dark:text-slate-300 text-xs"
+                    className="w-full min-w-0 px-3 py-2.5 min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-600 dark:text-slate-300 text-xs"
                   />
                 </div>
                 <motion.button 
@@ -1976,7 +2008,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                     setNewReminder(''); setNewDate(''); setNewTime('');
                     triggerToast('Task Added ✅', 'New task added to your list.', 'Important Alerts');
                   }}
-                  className="btn-glow-border px-5 py-2.5 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 group cursor-pointer shadow-md"
+                  className="btn-glow-border w-full md:w-auto min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 group cursor-pointer shadow-md shrink-0"
                 >
                   <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform duration-300" />
                   <span>Add Task</span>
@@ -1986,23 +2018,23 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
 
             <div className="space-y-2.5">
               {reminders.map(item => (
-                <div key={item.id} className={`flex items-center gap-3.5 p-4 bg-white dark:bg-slate-800 rounded-2xl border transition-all ${item.completed ? 'border-slate-100 dark:border-slate-800 opacity-60' : 'border-slate-200 dark:border-slate-700 shadow-xs'}`}>
+                <div key={item.id} className={`flex items-center gap-3 p-3.5 sm:p-4 bg-white dark:bg-slate-800 rounded-2xl border transition-all ${item.completed ? 'border-slate-100 dark:border-slate-800 opacity-60' : 'border-slate-200 dark:border-slate-700 shadow-xs'}`}>
                   <button 
                     onClick={() => setReminders(reminders.map(r => r.id === item.id ? {...r, completed: !r.completed} : r))}
-                    className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-colors ${item.completed ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-primary-500'}`}
+                    className={`w-7 h-7 sm:w-6 sm:h-6 shrink-0 rounded-lg border-2 flex items-center justify-center transition-colors ${item.completed ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 hover:border-primary-500'}`}
                   >
                     {item.completed && <CheckSquare className="w-3.5 h-3.5 text-white" />}
                   </button>
-                  <div className="flex-1">
-                    <p className={`text-sm font-semibold ${item.completed ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-white'}`}>{item.task}</p>
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-sm font-semibold break-words ${item.completed ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-white'}`}>{item.task}</p>
                     {item.dueTime && (
                       <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
-                        <Clock className="w-3 h-3" />
-                        {new Date(item.dueTime).toLocaleString()}
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{new Date(item.dueTime).toLocaleString()}</span>
                       </p>
                     )}
                   </div>
-                  <button onClick={() => setReminders(reminders.filter(r => r.id !== item.id))} className="text-slate-300 hover:text-rose-500 p-1.5 transition">
+                  <button onClick={() => setReminders(reminders.filter(r => r.id !== item.id))} className="text-slate-300 hover:text-rose-500 p-2 min-w-[36px] min-h-[36px] flex items-center justify-center shrink-0 transition">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
