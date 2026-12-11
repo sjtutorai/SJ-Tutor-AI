@@ -66,6 +66,7 @@ export interface LearningEventPayload {
   weekKey?: string;
   // Verified quiz / practice metrics
   totalQuestions?: number;
+  answeredQuestions?: number;
   correctAnswers?: number;
   durationSeconds?: number;
   weakTopics?: string[];
@@ -469,182 +470,111 @@ class GamificationEngine {
       };
     }
 
-    // 3. Activity-specific verification & reward calculation
+    // 3. Enforce Quiz-Completion-Only XP & Coins policy
+    if (payload.activityType !== 'quiz_complete') {
+      return {
+        success: true,
+        antiFarmBlocked: true,
+        message: 'Complete any quiz to earn XP and Coins.',
+        xpAwarded: 0,
+        coinsAwarded: 0,
+        leveledUp: false,
+        previousLevel,
+        newLevel: profile.currentLevel,
+        newRank: profile.currentRank,
+        unlockedAchievements: [],
+        completedMissions: [],
+        profile,
+      };
+    }
+
     const cfg = this.state.config;
-    let xpAwarded = 0;
-    let coinsAwarded = 0;
-    let activityTitle = 'Verified Learning Activity';
-    let quizAccuracyPercent: number | null = null;
-    let verifiedQuestionCount = 0;
+    const totalQ = Math.min(50, Math.max(1, Math.floor(Number(payload.totalQuestions || 0))));
+    const answeredQ =
+      payload.answeredQuestions !== undefined
+        ? Math.min(totalQ, Math.max(0, Math.floor(Number(payload.answeredQuestions))))
+        : totalQ;
+    const correctQ = Math.min(totalQ, Math.max(0, Math.floor(Number(payload.correctAnswers || 0))));
+    const durationSec = Math.max(1, Math.floor(Number(payload.durationSeconds || 10)));
 
-    switch (payload.activityType) {
-      case 'tutor_session': {
-        const turns = Number(payload.meaningfulTurns || 0);
-        const passed = Boolean(payload.knowledgeCheckPassed);
-        if (!passed && turns < 2) {
-          return {
-            success: false,
-            antiFarmBlocked: true,
-            message: 'Complete a knowledge check or multi-step learning exchange to earn AI Tutor XP.',
-            xpAwarded: 0,
-            coinsAwarded: 0,
-            leveledUp: false,
-            previousLevel,
-            newLevel: profile.currentLevel,
-            newRank: profile.currentRank,
-            unlockedAchievements: [],
-            completedMissions: [],
-            profile,
-          };
-        }
-        xpAwarded = cfg.tutorSessionXp;
-        coinsAwarded = cfg.tutorSessionCoins;
-        activityTitle = passed
-          ? `AI Tutor Concept Check: ${subject}`
-          : `AI Tutor Learning Session: ${subject}`;
-        profile.totalTutorSessions += 1;
-        profile.totalGamesPlayed += 1;
-        break;
+    if (totalQ < 1 || answeredQ < totalQ) {
+      return {
+        success: true,
+        antiFarmBlocked: true,
+        message: `Answer all ${totalQ} quiz questions to earn XP and Coins.`,
+        xpAwarded: 0,
+        coinsAwarded: 0,
+        leveledUp: false,
+        previousLevel,
+        newLevel: profile.currentLevel,
+        newRank: profile.currentRank,
+        unlockedAchievements: [],
+        completedMissions: [],
+        profile,
+      };
+    }
+
+    const quizAccuracyPercent: number | null = Math.round((correctQ / totalQ) * 100);
+    const verifiedQuestionCount = totalQ;
+
+    let xpAwarded = cfg.quizCompleteXp;
+    let coinsAwarded = cfg.quizCompleteCoins;
+
+    if (quizAccuracyPercent === 100 && totalQ >= 3) {
+      xpAwarded += cfg.quizAccuracy100BonusXp;
+      coinsAwarded += cfg.quizAccuracy100BonusCoins;
+    } else if (quizAccuracyPercent >= 80 && totalQ >= 3) {
+      xpAwarded += cfg.quizAccuracy80BonusXp;
+      coinsAwarded += cfg.quizAccuracy80BonusCoins;
+    }
+
+    const activityTitle = `${subject} Quiz (${correctQ}/${totalQ} · ${quizAccuracyPercent}%)`;
+    profile.totalQuizzesCompleted += 1;
+    profile.totalGamesPlayed += 1;
+    profile.totalPracticeQuestionsSolved += totalQ;
+
+    const subLower = subject.toLowerCase();
+    if (subLower.includes('math') || subLower.includes('algebra') || subLower.includes('calc') || subLower.includes('geom')) {
+      profile.totalMathQuestionsSolved += totalQ;
+    }
+    if (subLower.includes('science') || subLower.includes('phys') || subLower.includes('chem') || subLower.includes('bio')) {
+      profile.totalScienceQuizzesCompleted += 1;
+    }
+
+    // Mark any linked AI Daily Quiz Task as completed when the quiz finishes
+    const cleanGoalId = sanitizeShortText(payload.goalId, 80);
+    if (cleanGoalId) {
+      const byDate = profile.completedAiTasks || {};
+      const existingList = Array.isArray(byDate[dateKey]) ? byDate[dateKey] : [];
+      if (!existingList.includes(cleanGoalId)) {
+        byDate[dateKey] = [...existingList, cleanGoalId].slice(-20);
       }
+      profile.completedAiTasks = byDate;
+    }
 
-      case 'quiz_complete': {
-        const totalQ = Math.min(50, Math.max(1, Math.floor(Number(payload.totalQuestions || 0))));
-        const correctQ = Math.min(totalQ, Math.max(0, Math.floor(Number(payload.correctAnswers || 0))));
-        const durationSec = Math.max(1, Math.floor(Number(payload.durationSeconds || 10)));
-        if (totalQ < 1) {
-          throw new Error('Quiz must contain at least 1 verified question.');
-        }
-        quizAccuracyPercent = Math.round((correctQ / totalQ) * 100);
-        verifiedQuestionCount = totalQ;
+    // Update academic subject statistics (kept separate from XP)
+    this.updateSubjectPerformance(profile, subject, {
+      quizzesDelta: 1,
+      questionsDelta: totalQ,
+      correctDelta: correctQ,
+      weakTopics: Array.isArray(payload.weakTopics) ? payload.weakTopics : [],
+    });
 
-        xpAwarded = cfg.quizCompleteXp;
-        coinsAwarded = cfg.quizCompleteCoins;
-
-        if (quizAccuracyPercent === 100 && totalQ >= 3) {
-          xpAwarded += cfg.quizAccuracy100BonusXp;
-          coinsAwarded += cfg.quizAccuracy100BonusCoins;
-        } else if (quizAccuracyPercent >= 80 && totalQ >= 3) {
-          xpAwarded += cfg.quizAccuracy80BonusXp;
-          coinsAwarded += cfg.quizAccuracy80BonusCoins;
-        }
-
-        activityTitle = `${subject} Quiz (${correctQ}/${totalQ} · ${quizAccuracyPercent}%)`;
-        profile.totalQuizzesCompleted += 1;
-        profile.totalGamesPlayed += 1;
-        profile.totalPracticeQuestionsSolved += totalQ;
-
-        const subLower = subject.toLowerCase();
-        if (subLower.includes('math') || subLower.includes('algebra') || subLower.includes('calc') || subLower.includes('geom')) {
-          profile.totalMathQuestionsSolved += totalQ;
-        }
-        if (subLower.includes('science') || subLower.includes('phys') || subLower.includes('chem') || subLower.includes('bio')) {
-          profile.totalScienceQuizzesCompleted += 1;
-        }
-
-        // Update academic subject statistics (kept separate from XP)
-        this.updateSubjectPerformance(profile, subject, {
-          quizzesDelta: 1,
-          questionsDelta: totalQ,
-          correctDelta: correctQ,
-          weakTopics: Array.isArray(payload.weakTopics) ? payload.weakTopics : [],
-        });
-
-        // Record academic mock exam marks separately for Class 10/12 board prep
-        if (payload.isTimedMock || profile.classNumber === 10 || profile.classNumber === 12) {
-          const mockEntry: ExamMockRecord = {
-            id: `mock_${now}_${Math.random().toString(36).slice(2, 6)}`,
-            subject,
-            chapter,
-            classNumber: profile.classNumber,
-            board: profile.board,
-            score: correctQ,
-            totalQuestions: totalQ,
-            percentage: quizAccuracyPercent,
-            durationSeconds: durationSec,
-            completedAt: now,
-          };
-          profile.examMockHistory = [mockEntry, ...(profile.examMockHistory || [])].slice(0, 30);
-        }
-        break;
-      }
-
-      case 'practice_milestone': {
-        const solved = Math.min(30, Math.max(1, Math.floor(Number(payload.totalQuestions || 1))));
-        const correct = Math.min(solved, Math.max(0, Math.floor(Number(payload.correctAnswers || 0))));
-        verifiedQuestionCount = solved;
-        xpAwarded = cfg.practiceMilestoneXp;
-        coinsAwarded = cfg.practiceMilestoneCoins;
-        activityTitle = `Practice Milestone: ${subject} (${correct}/${solved})`;
-        profile.totalPracticeQuestionsSolved += solved;
-        profile.totalGamesPlayed += 1;
-        if (subject.toLowerCase().includes('math')) {
-          profile.totalMathQuestionsSolved += solved;
-        }
-        this.updateSubjectPerformance(profile, subject, {
-          questionsDelta: solved,
-          correctDelta: correct,
-          weakTopics: Array.isArray(payload.weakTopics) ? payload.weakTopics : [],
-        });
-        break;
-      }
-
-      case 'chapter_complete': {
-        xpAwarded = cfg.chapterCompleteXp;
-        coinsAwarded = cfg.chapterCompleteCoins;
-        activityTitle = `Chapter Completed: ${chapter} (${subject})`;
-        profile.totalChaptersCompleted += 1;
-        profile.totalGamesPlayed += 1;
-        this.updateSubjectPerformance(profile, subject, { chaptersDelta: 1 });
-        break;
-      }
-
-      case 'revision_session': {
-        const recalled = Math.floor(Number(payload.recalledCards || 0));
-        if (recalled < 2) {
-          return {
-            success: false,
-            antiFarmBlocked: true,
-            message: 'Review at least 2 flashcards or revision checkpoints to verify your revision session.',
-            xpAwarded: 0,
-            coinsAwarded: 0,
-            leveledUp: false,
-            previousLevel,
-            newLevel: profile.currentLevel,
-            newRank: profile.currentRank,
-            unlockedAchievements: [],
-            completedMissions: [],
-            profile,
-          };
-        }
-        xpAwarded = cfg.revisionSessionXp;
-        coinsAwarded = cfg.revisionSessionCoins;
-        activityTitle = `Revision Session: ${chapter} (${recalled} concepts recalled)`;
-        profile.totalRevisionsCompleted += 1;
-        profile.totalGamesPlayed += 1;
-        this.updateSubjectPerformance(profile, subject, { revisionsDelta: 1 });
-        break;
-      }
-
-      case 'study_goal': {
-        const goalName = sanitizeShortText(payload.goalTitle, 70, 'Scheduled Study Task');
-        xpAwarded = cfg.studyGoalXp;
-        coinsAwarded = cfg.studyGoalCoins;
-        activityTitle = `Study Goal Completed: ${goalName}`;
-        profile.totalStudyGoalsCompleted += 1;
-        const cleanGoalId = sanitizeShortText(payload.goalId, 80);
-        if (cleanGoalId) {
-          const byDate = profile.completedAiTasks || {};
-          const existingList = Array.isArray(byDate[dateKey]) ? byDate[dateKey] : [];
-          if (!existingList.includes(cleanGoalId)) {
-            byDate[dateKey] = [...existingList, cleanGoalId].slice(-20);
-          }
-          profile.completedAiTasks = byDate;
-        }
-        break;
-      }
-
-      default:
-        throw new Error(`Unsupported activity type: ${payload.activityType}`);
+    // Record academic mock exam marks separately for Class 10/12 board prep
+    if (payload.isTimedMock || profile.classNumber === 10 || profile.classNumber === 12) {
+      const mockEntry: ExamMockRecord = {
+        id: `mock_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        subject,
+        chapter,
+        classNumber: profile.classNumber,
+        board: profile.board,
+        score: correctQ,
+        totalQuestions: totalQ,
+        percentage: quizAccuracyPercent,
+        durationSeconds: durationSec,
+        completedAt: now,
+      };
+      profile.examMockHistory = [mockEntry, ...(profile.examMockHistory || [])].slice(0, 30);
     }
 
     // Update streak tracking if provided
@@ -666,14 +596,9 @@ class GamificationEngine {
     for (const mission of profile.missions) {
       if (mission.completed) continue;
       let delta = 0;
-      if (mission.targetType === 'tutor_session' && payload.activityType === 'tutor_session') delta = 1;
-      if (mission.targetType === 'quiz_complete' && payload.activityType === 'quiz_complete') delta = 1;
-      if (mission.targetType === 'chapter_complete' && payload.activityType === 'chapter_complete') delta = 1;
-      if (mission.targetType === 'revision_session' && payload.activityType === 'revision_session') delta = 1;
-      if (mission.targetType === 'study_goal' && payload.activityType === 'study_goal') delta = 1;
+      if (mission.targetType === 'quiz_complete') delta = 1;
       if (
         mission.targetType === 'science_quiz' &&
-        payload.activityType === 'quiz_complete' &&
         (subject.toLowerCase().includes('science') ||
           subject.toLowerCase().includes('phys') ||
           subject.toLowerCase().includes('chem') ||

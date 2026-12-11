@@ -91,6 +91,7 @@ export interface RecordLearningEventOptions {
   subject?: string;
   chapter?: string;
   totalQuestions?: number;
+  answeredQuestions?: number;
   correctAnswers?: number;
   durationSeconds?: number;
   weakTopics?: string[];
@@ -446,8 +447,39 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const recordLearningEvent = useCallback(
     async (opts: RecordLearningEventOptions): Promise<ClientLearningEventResponse | null> => {
+      // Strictly enforce Quiz-Completion-Only XP & Coins policy
+      if (opts.activityType !== 'quiz_complete') {
+        return null;
+      }
+
       const uid = opts.uid || identityRef.current?.uid || auth?.currentUser?.uid;
       if (!uid) return null;
+
+      const totalQ = Math.max(0, Math.floor(Number(opts.totalQuestions || 0)));
+      const answeredQ =
+        opts.answeredQuestions !== undefined
+          ? Math.max(0, Math.floor(Number(opts.answeredQuestions)))
+          : totalQ;
+
+      if (totalQ < 1 || answeredQ < totalQ) {
+        const cur = profileRef.current;
+        return cur
+          ? {
+              success: true,
+              antiFarmBlocked: true,
+              message: `Answer all ${totalQ} quiz questions to earn XP and Coins.`,
+              xpAwarded: 0,
+              coinsAwarded: 0,
+              leveledUp: false,
+              previousLevel: cur.currentLevel,
+              newLevel: cur.currentLevel,
+              newRank: cur.currentRank,
+              unlockedAchievements: [],
+              completedMissions: [],
+              profile: cur,
+            }
+          : null;
+      }
 
       if (!identityRef.current || identityRef.current.uid !== uid) {
         const hydratedIdentity: StudentIdentitySyncInput = {
@@ -489,7 +521,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           if (res.xpAwarded > 0 || res.coinsAwarded > 0) {
             enqueueToast({
               kind: 'xp',
-              title: res.transaction?.title || 'Learning Activity Verified',
+              title: res.transaction?.title || 'Quiz Completed',
               subtitle: res.message,
               xpDelta: res.xpAwarded,
               coinsDelta: res.coinsAwarded,
@@ -544,7 +576,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       } catch (err) {
         console.warn('[GamificationContext] Server event failed, saving directly to Firestore:', err);
 
-        // Durable Firestore fallback so claimed XP & Coins always persist and sync across devices
+        // Durable Firestore fallback so quiz XP & Coins always persist and sync across devices
         const dedupeKey = `${uid}::${opts.idempotencyKey}`;
         if (localProcessedKeysRef.current.has(dedupeKey)) {
           const cur = profileRef.current;
@@ -552,7 +584,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             ? {
                 success: true,
                 duplicate: true,
-                message: 'Activity reward already recorded.',
+                message: 'Quiz reward already recorded.',
                 xpAwarded: 0,
                 coinsAwarded: 0,
                 leveledUp: false,
@@ -576,48 +608,48 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         );
         const dateKey = getLocalDateKey();
 
-        let xpAwarded = config.studyGoalXp || 20;
-        let coinsAwarded = config.studyGoalCoins || 5;
-        let title = opts.goalTitle || 'Verified Learning Activity';
-        if (opts.activityType === 'quiz_complete') {
-          xpAwarded = config.quizCompleteXp || 15;
-          coinsAwarded = config.quizCompleteCoins || 5;
-          title = `Quiz Completed: ${opts.subject || 'General'}`;
-        } else if (opts.activityType === 'tutor_session') {
-          xpAwarded = config.tutorSessionXp || 20;
-          coinsAwarded = config.tutorSessionCoins || 5;
-          title = `AI Tutor Session: ${opts.subject || 'General'}`;
-        } else if (opts.activityType === 'chapter_complete') {
-          xpAwarded = config.chapterCompleteXp || 50;
-          coinsAwarded = config.chapterCompleteCoins || 15;
-          title = `Chapter Completed: ${opts.chapter || opts.subject || 'Study'}`;
-        } else if (opts.activityType === 'revision_session') {
-          xpAwarded = config.revisionSessionXp || 20;
-          coinsAwarded = config.revisionSessionCoins || 5;
-          title = `Revision Session: ${opts.chapter || opts.subject || 'Study'}`;
+        const correctQ = Math.min(totalQ, Math.max(0, Math.floor(Number(opts.correctAnswers || 0))));
+        const accuracyPercent = Math.round((correctQ / totalQ) * 100);
+        const subject = opts.subject || 'General';
+        const subLower = subject.toLowerCase();
+
+        let xpAwarded = config.quizCompleteXp || 15;
+        let coinsAwarded = config.quizCompleteCoins || 5;
+        if (accuracyPercent === 100 && totalQ >= 3) {
+          xpAwarded += config.quizAccuracy100BonusXp || 25;
+          coinsAwarded += config.quizAccuracy100BonusCoins || 10;
+        } else if (accuracyPercent >= 80 && totalQ >= 3) {
+          xpAwarded += config.quizAccuracy80BonusXp || 15;
+          coinsAwarded += config.quizAccuracy80BonusCoins || 5;
         }
+        const title = `${subject} Quiz (${correctQ}/${totalQ} · ${accuracyPercent}%)`;
 
         const updatedCompletedAi: Record<string, string[]> = { ...(baseProfile.completedAiTasks || {}) };
-        if (opts.activityType === 'study_goal' && opts.goalId) {
+        if (opts.goalId) {
           const prevList = Array.isArray(updatedCompletedAi[dateKey]) ? updatedCompletedAi[dateKey] : [];
           if (!prevList.includes(opts.goalId)) {
             updatedCompletedAi[dateKey] = [...prevList, opts.goalId].slice(-20);
           }
         }
 
+        const isMath =
+          subLower.includes('math') || subLower.includes('algebra') || subLower.includes('calc') || subLower.includes('geom');
+        const isScience =
+          subLower.includes('science') || subLower.includes('phys') || subLower.includes('chem') || subLower.includes('bio');
+
         const completedMissions: MissionProgressItem[] = [];
         let missionBonusXp = 0;
         let missionBonusCoins = 0;
         const nextMissions = baseProfile.missions.map((m) => {
           if (m.completed) return m;
-          const matches =
-            (m.targetType === 'study_goal' && opts.activityType === 'study_goal') ||
-            (m.targetType === 'quiz_complete' && opts.activityType === 'quiz_complete') ||
-            (m.targetType === 'tutor_session' && opts.activityType === 'tutor_session') ||
-            (m.targetType === 'chapter_complete' && opts.activityType === 'chapter_complete') ||
-            (m.targetType === 'revision_session' && opts.activityType === 'revision_session');
-          if (!matches) return m;
-          const nextCount = Math.min(m.targetCount, m.currentCount + 1);
+          let delta = 0;
+          if (m.targetType === 'quiz_complete') delta = 1;
+          else if (m.targetType === 'practice_questions') delta = totalQ;
+          else if (m.targetType === 'math_questions' && isMath) delta = totalQ;
+          else if (m.targetType === 'science_quiz' && isScience) delta = 1;
+          else if (m.targetType === 'high_accuracy_quiz' && accuracyPercent >= 80) delta = 1;
+          if (delta <= 0) return m;
+          const nextCount = Math.min(m.targetCount, m.currentCount + delta);
           const nowComplete = nextCount >= m.targetCount;
           const updated: MissionProgressItem = {
             ...m,
@@ -648,10 +680,15 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           currentLevel: nextLevelInfo.level,
           currentRank: nextLevelInfo.rank,
           lastStudyDate: dateKey,
-          totalStudyGoalsCompleted:
-            opts.activityType === 'study_goal'
-              ? baseProfile.totalStudyGoalsCompleted + 1
-              : baseProfile.totalStudyGoalsCompleted,
+          totalQuizzesCompleted: baseProfile.totalQuizzesCompleted + 1,
+          totalGamesPlayed: baseProfile.totalGamesPlayed + 1,
+          totalPracticeQuestionsSolved: baseProfile.totalPracticeQuestionsSolved + totalQ,
+          totalMathQuestionsSolved: isMath
+            ? baseProfile.totalMathQuestionsSolved + totalQ
+            : baseProfile.totalMathQuestionsSolved,
+          totalScienceQuizzesCompleted: isScience
+            ? baseProfile.totalScienceQuizzesCompleted + 1
+            : baseProfile.totalScienceQuizzesCompleted,
           missions: nextMissions,
           completedAiTasks: updatedCompletedAi,
           updatedAt: now,
@@ -661,9 +698,9 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           id: `tx_${now}_${Math.random().toString(36).slice(2, 7)}`,
           idempotencyKey: opts.idempotencyKey,
           uid,
-          activityType: opts.activityType,
+          activityType: 'quiz_complete',
           title,
-          subject: opts.subject,
+          subject,
           chapter: opts.chapter,
           xpDelta: totalXpDelta,
           coinsDelta: totalCoinsDelta,
@@ -671,6 +708,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           verified: true,
         };
 
+        profileRef.current = nextProfile;
         setProfile(nextProfile);
         setTransactions((prev) => [tx, ...prev].slice(0, 40));
         await saveGamificationStateToFirestore(nextProfile, tx, [], completedMissions);
@@ -679,7 +717,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           enqueueToast({
             kind: 'xp',
             title,
-            subtitle: 'Saved & synced to your account!',
+            subtitle: 'Quiz XP & Coins saved to your account!',
             xpDelta: totalXpDelta,
             coinsDelta: totalCoinsDelta,
           });
@@ -687,7 +725,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         return {
           success: true,
-          message: 'Saved & synced to your account!',
+          message: `Earned +${totalXpDelta} XP and +${totalCoinsDelta} Coins`,
           xpAwarded: totalXpDelta,
           coinsAwarded: totalCoinsDelta,
           leveledUp: nextLevelInfo.level > previousLevel,

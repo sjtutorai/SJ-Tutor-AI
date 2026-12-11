@@ -56,7 +56,8 @@ interface StudentDashboardChartsProps {
     subject: string,
     mode: AppMode,
     chapter?: string,
-    difficulty?: 'Easy' | 'Medium' | 'Hard'
+    difficulty?: 'Easy' | 'Medium' | 'Hard',
+    taskId?: string
   ) => void;
 }
 

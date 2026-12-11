@@ -27,11 +27,9 @@ import {
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebaseConfig';
 import { useNotifications } from './NotificationContext';
-import { useGamification } from './GamificationContext';
 import { requestMicrophoneStream, VoiceDictationSession } from '../services/audioService';
 import { motion, AnimatePresence } from 'motion/react';
 import { safeLocalStorageSet } from '../utils/storageGuard';
-import { getLocalDateKey } from '../shared/gamificationConfig';
 
 interface NotesViewProps {
   userId: string | null;
@@ -291,9 +289,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
     }
   }, [notes, foldersList]);
 
-  const { recordLearningEvent } = useGamification();
   const [revisionChecklist, setRevisionChecklist] = useState<Record<string, boolean[]>>({});
-  const [claimedNoteRevisions, setClaimedNoteRevisions] = useState<Record<string, boolean>>({});
 
   // Cleanup any active voice dictation resources on unmount
   useEffect(() => {
@@ -1585,13 +1581,11 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                   </div>
                 </div>
 
-                {/* Active Revision Checklist Strip (Requires >=2 revision checks to earn verified Revision XP) */}
+                {/* Active Revision Checklist Strip */}
                 {(() => {
                   const noteKey = editingNote.id || 'draft';
                   const checks = revisionChecklist[noteKey] || [false, false, false];
                   const completedChecks = checks.filter(Boolean).length;
-                  const alreadyClaimed = Boolean(claimedNoteRevisions[noteKey]);
-                  const hasSubstance = (editingNote.content || '').trim().length >= 30;
                   const labels = [
                     'Reviewed key concepts',
                     'Recalled definitions/formulas',
@@ -1628,35 +1622,9 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                         ))}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!hasSubstance || completedChecks < 2 || alreadyClaimed}
-                        onClick={async () => {
-                          if (!hasSubstance || completedChecks < 2 || alreadyClaimed) return;
-                          setClaimedNoteRevisions((prev) => ({ ...prev, [noteKey]: true }));
-                          await recordLearningEvent({
-                            activityType: 'revision_session',
-                            idempotencyKey: `note_rev_${noteKey}_${getLocalDateKey()}`,
-                            subject: editingNote.subject || 'General Study',
-                            chapter: editingNote.chapter || editingNote.title || 'Study Note',
-                            recalledCards: completedChecks,
-                          });
-                        }}
-                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          alreadyClaimed
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-                            : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                        }`}
-                        title={
-                          !hasSubstance
-                            ? 'Write or generate at least 30 characters in your note first'
-                            : 'Check at least 2 revision steps to earn verified Revision XP'
-                        }
-                      >
-                        {alreadyClaimed
-                          ? 'Revision Verified ✓'
-                          : `Complete Revision (${completedChecks}/2) +XP`}
-                      </button>
+                      <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/80 dark:bg-slate-800/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 font-mono tabular-nums whitespace-nowrap">
+                        {completedChecks}/{labels.length} Checked
+                      </span>
                     </div>
                   );
                 })()}

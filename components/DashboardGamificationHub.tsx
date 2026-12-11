@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import {
   Award,
   BookOpen,
-  Check,
   CheckCircle2,
   ChevronRight,
   Coins,
@@ -38,7 +37,13 @@ import { safeLocalStorageSet } from '../utils/storageGuard';
 interface DashboardGamificationHubProps {
   userProfile: UserProfile;
   onNavigateMode: (mode: AppMode) => void;
-  onQuickSubjectStudy: (subject: string, mode: AppMode, chapter?: string, difficulty?: 'Easy' | 'Medium' | 'Hard') => void;
+  onQuickSubjectStudy: (
+    subject: string,
+    mode: AppMode,
+    chapter?: string,
+    difficulty?: 'Easy' | 'Medium' | 'Hard',
+    taskId?: string
+  ) => void;
 }
 
 export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> = ({
@@ -46,7 +51,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   onNavigateMode,
   onQuickSubjectStudy,
 }) => {
-  const { profile, levelInfo, adaptiveProfile: contextAdaptiveProfile, config, isLoading, recordLearningEvent } = useGamification();
+  const { profile, levelInfo, adaptiveProfile: contextAdaptiveProfile, config, isLoading } = useGamification();
   const [missionTab, setMissionTab] = useState<'daily' | 'weekly'>('daily');
   const [aiRecs, setAiRecs] = useState<AdaptiveRecommendationItem[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
@@ -105,9 +110,6 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     return [];
   });
   const [loadingAiTasks, setLoadingAiTasks] = useState(false);
-  const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null);
-  const [claimError, setClaimError] = useState<string | null>(null);
-  const [claimSuccessBanner, setClaimSuccessBanner] = useState<string | null>(null);
 
   // Sync cross-device completed AI Daily Tasks from Firestore into local state and auto-remove claimed items
   useEffect(() => {
@@ -177,37 +179,37 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
             {
               id: `ai_local_${todayKey}_1`,
               title: `${recSubjects[0] || 'Mathematics'} Practice Quiz`,
-              description: `Solve a quick Class ${adaptiveProfile.classNumber} quiz in ${recSubjects[0] || 'Mathematics'} to earn XP & Points.`,
+              description: `Complete a Class ${adaptiveProfile.classNumber} quiz in ${recSubjects[0] || 'Mathematics'} to earn XP & Coins.`,
               subject: recSubjects[0] || 'Mathematics',
               chapter: adaptiveProfile.adaptiveChallenges[0]?.chapter || 'Core Concepts',
               mode: 'QUIZ',
               difficulty: adaptiveProfile.classNumber >= 10 ? 'Medium' : 'Easy',
-              xpReward: config.studyGoalXp || 20,
-              coinReward: config.studyGoalCoins || 5,
+              xpReward: config.quizCompleteXp || 15,
+              coinReward: config.quizCompleteCoins || 5,
               completed: false,
             },
             {
               id: `ai_local_${todayKey}_2`,
-              title: `AI Tutor Concept Check: ${recSubjects[1] || 'Science'}`,
-              description: `Clarify 2 key concepts with SJ Tutor AI in ${recSubjects[1] || 'Science'}.`,
+              title: `${recSubjects[1] || 'Science'} Concept Quiz`,
+              description: `Finish all questions in a ${recSubjects[1] || 'Science'} quiz to earn XP & Coins.`,
               subject: recSubjects[1] || 'Science',
               chapter: adaptiveProfile.adaptiveChallenges[1]?.chapter || 'Key Principles',
-              mode: 'TUTOR',
+              mode: 'QUIZ',
               difficulty: 'Medium',
-              xpReward: config.studyGoalXp || 20,
-              coinReward: config.studyGoalCoins || 5,
+              xpReward: config.quizCompleteXp || 15,
+              coinReward: config.quizCompleteCoins || 5,
               completed: false,
             },
             {
               id: `ai_local_${todayKey}_3`,
-              title: `Chapter Summary & Key Notes`,
-              description: `Create a quick revision summary for ${recSubjects[2] || recSubjects[0] || 'English'}.`,
+              title: `${recSubjects[2] || recSubjects[0] || 'English'} Revision Quiz`,
+              description: `Test your revision in ${recSubjects[2] || recSubjects[0] || 'English'} and complete the quiz for XP & Coins.`,
               subject: recSubjects[2] || recSubjects[0] || 'English',
-              chapter: adaptiveProfile.adaptiveChallenges[2]?.chapter || 'Revision Notes',
-              mode: 'SUMMARY',
+              chapter: adaptiveProfile.adaptiveChallenges[2]?.chapter || 'Revision Practice',
+              mode: 'QUIZ',
               difficulty: 'Easy',
-              xpReward: config.studyGoalXp || 20,
-              coinReward: config.studyGoalCoins || 5,
+              xpReward: config.quizCompleteXp || 15,
+              coinReward: config.quizCompleteCoins || 5,
               completed: false,
             },
           ];
@@ -224,11 +226,10 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     return () => {
       cancelled = true;
     };
-  }, [aiTasksStorageKey, adaptiveProfile, config.studyGoalCoins, config.studyGoalXp, effectiveBoard, effectiveGrade, todayKey]);
+  }, [aiTasksStorageKey, adaptiveProfile, config.quizCompleteCoins, config.quizCompleteXp, effectiveBoard, effectiveGrade, todayKey]);
 
   const handleRefreshAiDailyTasks = async () => {
     setLoadingAiTasks(true);
-    setClaimError(null);
     try {
       const subjects = Object.keys(profile?.subjectStats || {});
       const { tasks } = await fetchAiDailyTasks({
@@ -250,64 +251,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     }
   };
 
-  const handleCompleteAiDailyTask = async (task: AIDailyTaskItem) => {
-    if (task.completed || claimingTaskId) return;
-    setClaimingTaskId(task.id);
-    setClaimError(null);
-    setClaimSuccessBanner(null);
-    try {
-      const resolvedUid = userProfile.uid || profile?.uid;
-      const res = await recordLearningEvent({
-        uid: resolvedUid,
-        displayName: userProfile.displayName || userProfile.fullName || userProfile.name,
-        grade: effectiveGrade,
-        board: effectiveBoard,
-        activityType: 'study_goal',
-        idempotencyKey: `ai_daily_task_${resolvedUid || taskOwnerKey}_${todayKey}_${task.id}`,
-        goalId: task.id,
-        goalTitle: task.title,
-        subject: task.subject,
-        chapter: task.chapter,
-      });
-      if (res && res.antiFarmBlocked) {
-        setClaimError(res.message || 'Please wait a moment before claiming another task.');
-        return;
-      }
-      if (res && (res.success || res.duplicate)) {
-        // Automatically remove the claimed task from the active claiming list
-        setAiDailyTasks((prev) => {
-          const remaining = prev.filter((t) => t.id !== task.id);
-          safeLocalStorageSet(aiTasksStorageKey, JSON.stringify(remaining));
-          return remaining;
-        });
-        const xpAdded = res.xpAwarded || 0;
-        const coinsAdded = res.coinsAwarded || 0;
-        if (xpAdded > 0 || coinsAdded > 0) {
-          setClaimSuccessBanner(
-            `+${xpAdded} XP & +${coinsAdded} Coins added to your total!`
-          );
-          window.setTimeout(() => setClaimSuccessBanner(null), 4000);
-        }
-      } else {
-        setClaimError('Could not save XP right now. Please sign in or try again.');
-      }
-    } finally {
-      setClaimingTaskId(null);
-    }
-  };
-
   const handleLaunchAiDailyTask = (task: AIDailyTaskItem) => {
-    if (task.mode === 'NOTES') {
-      onNavigateMode(AppMode.NOTES);
-      return;
-    }
-    const targetMode =
-      task.mode === 'SUMMARY'
-        ? AppMode.SUMMARY
-        : task.mode === 'TUTOR'
-        ? AppMode.TUTOR
-        : AppMode.QUIZ;
-    onQuickSubjectStudy(task.subject, targetMode, task.chapter, task.difficulty);
+    onQuickSubjectStudy(task.subject, AppMode.QUIZ, task.chapter, task.difficulty, task.id);
   };
 
   const fallbackMissions = useMemo(
@@ -384,23 +329,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
 
   const handleMissionAction = (targetType: string) => {
     switch (targetType) {
-      case 'tutor_session':
-        onNavigateMode(AppMode.TUTOR);
-        break;
       case 'math_questions':
         onQuickSubjectStudy('Mathematics', AppMode.QUIZ);
         break;
       case 'science_quiz':
         onQuickSubjectStudy('Science', AppMode.QUIZ);
-        break;
-      case 'revision_session':
-        onNavigateMode(AppMode.NOTES);
-        break;
-      case 'study_goal':
-        onNavigateMode(AppMode.NOTES);
-        break;
-      case 'chapter_complete':
-        onNavigateMode(AppMode.SUMMARY);
         break;
       default:
         onNavigateMode(AppMode.QUIZ);
@@ -602,36 +535,24 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               </div>
             ) : (
               <div className="space-y-3">
-                {/* AI-Generated Daily Tasks (claimed tasks are automatically removed) */}
+                {/* AI-Generated Daily Quiz Tasks (XP & Coins awarded only upon completing the quiz) */}
                 {missionTab === 'daily' && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 px-0.5">
                       <span className="flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5" />
-                        AI Daily Tasks (Class {adaptiveProfile.classNumber})
+                        AI Daily Quiz Tasks (Class {adaptiveProfile.classNumber})
                       </span>
                       <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
                         {unclaimedAiDailyTasks.length > 0
-                          ? `${unclaimedAiDailyTasks.length} Ready to Claim`
-                          : 'All Claimed Today'}
+                          ? `${unclaimedAiDailyTasks.length} Quiz ${unclaimedAiDailyTasks.length === 1 ? 'Task' : 'Tasks'}`
+                          : 'All Completed Today'}
                       </span>
                     </div>
-                    {claimSuccessBanner && (
-                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{claimSuccessBanner}</span>
-                      </div>
-                    )}
-                    {claimError && (
-                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
-                        {claimError}
-                      </p>
-                    )}
                     {unclaimedAiDailyTasks.length > 0 ? (
                       unclaimedAiDailyTasks.map((task) => {
-                        const isClaiming = claimingTaskId === task.id;
-                        const displayXp = config.studyGoalXp || task.xpReward || 20;
-                        const displayCoins = config.studyGoalCoins || task.coinReward || 5;
+                        const displayXp = config.quizCompleteXp || task.xpReward || 15;
+                        const displayCoins = config.quizCompleteCoins || task.coinReward || 5;
                         return (
                           <div
                             key={task.id}
@@ -658,6 +579,9 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                                   <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
                                     <Coins className="w-3 h-3" />+{displayCoins} Coins
                                   </span>
+                                  <span className="text-[10px] font-sans font-medium text-slate-500 dark:text-slate-400">
+                                    on quiz completion
+                                  </span>
                                 </div>
                               </div>
 
@@ -665,18 +589,10 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                                 <button
                                   type="button"
                                   onClick={() => handleLaunchAiDailyTask(task)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-[11px] font-bold text-indigo-600 dark:text-indigo-300 transition-colors whitespace-nowrap cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer"
                                 >
-                                  Start
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isClaiming}
-                                  onClick={() => void handleCompleteAiDailyTask(task)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
-                                >
-                                  <Check className="w-3 h-3" />
-                                  <span>{isClaiming ? 'Saving...' : 'Claim XP'}</span>
+                                  <span>Start Quiz</span>
+                                  <ChevronRight className="w-3 h-3" />
                                 </button>
                               </div>
                             </div>
@@ -689,8 +605,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
                             {completedAiTasksCount > 0
-                              ? `All ${completedAiTasksCount} AI Daily ${completedAiTasksCount === 1 ? 'Task' : 'Tasks'} claimed & added to your XP!`
-                              : 'Ready for a fresh set of Class ' + adaptiveProfile.classNumber + ' AI tasks.'}
+                              ? `All ${completedAiTasksCount} AI Daily Quiz ${completedAiTasksCount === 1 ? 'Task' : 'Tasks'} completed!`
+                              : 'Ready for a fresh set of Class ' + adaptiveProfile.classNumber + ' AI quiz tasks.'}
                           </p>
                         </div>
                         <button
@@ -785,7 +701,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
             <span className="font-mono tabular-nums font-semibold">
               {totalCompletedTasks}/{totalDisplayedTasks} {missionTab} missions completed
             </span>
-            <span>Rewards XP &amp; Points automatically</span>
+            <span>Complete any quiz to earn XP &amp; Coins automatically</span>
           </div>
         </div>
 

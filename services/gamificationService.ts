@@ -45,6 +45,7 @@ export interface ClientLearningEventInput {
   subject?: string;
   chapter?: string;
   totalQuestions?: number;
+  answeredQuestions?: number;
   correctAnswers?: number;
   durationSeconds?: number;
   weakTopics?: string[];

@@ -839,6 +839,7 @@ const App: React.FC = () => {
       return saved ? parseInt(saved) : undefined;
     } catch { return undefined; }
   });
+  const [activeDailyTaskId, setActiveDailyTaskId] = useState<string | null>(null);
 
   // Save active outputs to localStorage with quota protection
   useEffect(() => {
@@ -3726,7 +3727,8 @@ const App: React.FC = () => {
           userProfile={userProfile}
           userId={user?.uid || null}
           onNavigateMode={navigateToMode}
-          onQuickSubjectStudy={(subj, targetMode, chapter, difficulty) => {
+          onQuickSubjectStudy={(subj, targetMode, chapter, difficulty, taskId) => {
+            setActiveDailyTaskId(taskId || null);
             setFormData((prev) => ({
               ...prev,
               subject: subj,
@@ -4179,9 +4181,16 @@ const App: React.FC = () => {
               gradeClass={formData.gradeClass || userProfile.grade}
               board={formData.board || userProfile.board}
               difficulty={formData.difficulty}
+              userId={user?.uid || userProfile.uid}
+              userDisplayName={
+                userProfile.displayName || userProfile.fullName || userProfile.name || user?.displayName || undefined
+              }
+              activeDailyTaskId={activeDailyTaskId}
+              onDailyTaskCompleted={() => setActiveDailyTaskId(null)}
               onReset={() => {
                 setQuizData(null);
                 setExistingQuizScore(undefined);
+                setActiveDailyTaskId(null);
                 setCurrentHistoryId(null);
                 setIsViewingShared(false);
                 setSharedContent(null);

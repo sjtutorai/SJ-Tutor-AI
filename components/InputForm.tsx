@@ -605,7 +605,8 @@ const InputForm: React.FC<InputFormProps> = ({
                   readOnly={isGradeLocked}
                   disabled={disabled}
                   placeholder="e.g. 10th Grade"
-                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
+                  title={data.gradeClass || ''}
+                  className={`w-full pl-9 ${isGradeLocked ? 'pr-8' : 'pr-3'} py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
                     isGradeLocked 
                       ? 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/20 dark:bg-amber-950/20 cursor-pointer select-none' 
                       : 'border-slate-200 dark:border-slate-700'
@@ -689,7 +690,8 @@ const InputForm: React.FC<InputFormProps> = ({
                   readOnly={isGradeLocked}
                   disabled={disabled}
                   placeholder="e.g. 10th Grade"
-                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
+                  title={data.gradeClass || ''}
+                  className={`w-full pl-9 ${isGradeLocked ? 'pr-8' : 'pr-3'} py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
                     isGradeLocked 
                       ? 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/20 dark:bg-amber-950/20 cursor-pointer select-none' 
                       : 'border-slate-200 dark:border-slate-700'
@@ -754,7 +756,8 @@ const InputForm: React.FC<InputFormProps> = ({
                   readOnly={lockBoard}
                   disabled={disabled}
                   placeholder="e.g. CBSE / ICSE"
-                  className={`w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
+                  title={data.board || (userProfile?.board || 'CBSE')}
+                  className={`w-full pl-9 ${lockBoard ? 'pr-8' : 'pr-3'} py-2 bg-slate-50 dark:bg-slate-800/90 border rounded-lg focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all disabled:opacity-60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 text-sm ${
                     lockBoard 
                       ? 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/20 dark:bg-amber-950/20 cursor-pointer select-none' 
                       : 'border-slate-200 dark:border-slate-700'
@@ -982,20 +985,24 @@ const InputForm: React.FC<InputFormProps> = ({
 
             {renderDifficultySelector(8)}
             
-            {/* Helper text for the challenge */}
-            {data.questionCount !== 10 || data.difficulty !== 'Hard' ? (
-              <div className="col-span-full mt-1">
-                 <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 leading-relaxed">
-                   <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                   <span>
-                     Tip: Select <span className="font-bold text-primary-600 dark:text-primary-400">10 Questions</span> with{' '}
-                     <span className="font-bold text-primary-600 dark:text-primary-400">Hard</span> difficulty and score{' '}
-                     <span className="font-bold text-emerald-600 dark:text-emerald-400">75%+</span> to earn{' '}
-                     <span className="font-bold text-emerald-600 dark:text-emerald-400">50 Credits</span>!
-                   </span>
-                 </p>
-              </div>
-            ) : null}
+            {/* Helper text for Quiz XP, Coins & Bonus Challenge */}
+            <div className="col-span-full mt-1 space-y-1">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 leading-relaxed">
+                <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                <span>
+                  Complete all questions in any quiz to earn{' '}
+                  <span className="font-bold text-indigo-600 dark:text-indigo-400">XP &amp; Coins</span>!
+                  {data.questionCount !== 10 || data.difficulty !== 'Hard' ? (
+                    <>
+                      {' '}Select <span className="font-bold text-primary-600 dark:text-primary-400">10 Questions</span> with{' '}
+                      <span className="font-bold text-primary-600 dark:text-primary-400">Hard</span> difficulty and score{' '}
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">75%+</span> to also earn{' '}
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">50 Credits</span>.
+                    </>
+                  ) : null}
+                </span>
+              </p>
+            </div>
           </>
         )}
       </div>

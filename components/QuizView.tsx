@@ -28,6 +28,10 @@ interface QuizViewProps {
   board?: string;
   difficulty?: string;
   isTimedMock?: boolean;
+  userId?: string;
+  userDisplayName?: string;
+  activeDailyTaskId?: string | null;
+  onDailyTaskCompleted?: (taskId: string) => void;
 }
 
 const LOADING_STEPS = [
@@ -50,7 +54,12 @@ const QuizView: React.FC<QuizViewProps> = ({
   subject,
   chapterName,
   gradeClass,
-  isTimedMock = false
+  board,
+  isTimedMock = false,
+  userId,
+  userDisplayName,
+  activeDailyTaskId,
+  onDailyTaskCompleted,
 }) => {
   const { triggerToast } = useNotifications();
   const {
@@ -70,6 +79,7 @@ const QuizView: React.FC<QuizViewProps> = ({
   const [isSharingPublic, setIsSharingPublic] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [rewardResult, setRewardResult] = useState<ClientLearningEventResponse | null>(null);
+  const [incompleteQuizNotice, setIncompleteQuizNotice] = useState<string | null>(null);
   const [quizSessionKey] = useState(
     () => `quiz_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
@@ -260,24 +270,44 @@ const QuizView: React.FC<QuizViewProps> = ({
       setQuizOrExamActive(false);
 
       if (existingScore === undefined) {
-        const missedTopics = questions
-          .filter((q, idx) => userAnswers[idx] !== q.correctAnswerIndex)
-          .slice(0, 3)
-          .map((q) => q.question.slice(0, 60));
+        const answeredCount = userAnswers.filter((ans) => ans !== null).length;
 
-        void recordLearningEvent({
-          activityType: 'quiz_complete',
-          idempotencyKey: quizSessionKey,
-          subject: subject || 'General Study',
-          chapter: chapterName || 'Interactive Quiz',
-          totalQuestions: questions.length,
-          correctAnswers: finalScore,
-          durationSeconds: Math.max(5, elapsedSeconds),
-          weakTopics: missedTopics,
-          isTimedMock: isTimedMock || (gradeClass?.includes('10') ?? false) || (gradeClass?.includes('12') ?? false),
-        }).then((res) => {
-          if (res) setRewardResult(res);
-        });
+        if (questions.length > 0 && answeredCount === questions.length) {
+          setIncompleteQuizNotice(null);
+          const missedTopics = questions
+            .filter((q, idx) => userAnswers[idx] !== q.correctAnswerIndex)
+            .slice(0, 3)
+            .map((q) => q.question.slice(0, 60));
+
+          void recordLearningEvent({
+            uid: userId,
+            displayName: userDisplayName,
+            grade: gradeClass,
+            board,
+            activityType: 'quiz_complete',
+            idempotencyKey: quizSessionKey,
+            subject: subject || 'General Study',
+            chapter: chapterName || 'Interactive Quiz',
+            totalQuestions: questions.length,
+            answeredQuestions: answeredCount,
+            correctAnswers: finalScore,
+            durationSeconds: Math.max(5, elapsedSeconds),
+            weakTopics: missedTopics,
+            isTimedMock: isTimedMock || (gradeClass?.includes('10') ?? false) || (gradeClass?.includes('12') ?? false),
+            goalId: activeDailyTaskId || undefined,
+          }).then((res) => {
+            if (res) {
+              setRewardResult(res);
+              if (activeDailyTaskId && (res.success || res.duplicate)) {
+                onDailyTaskCompleted?.(activeDailyTaskId);
+              }
+            }
+          });
+        } else {
+          setIncompleteQuizNotice(
+            `Answer all ${questions.length} questions to earn XP & Coins (${answeredCount}/${questions.length} answered).`
+          );
+        }
       }
 
       if (onComplete) {
@@ -574,6 +604,13 @@ const QuizView: React.FC<QuizViewProps> = ({
                           {rewardResult.unlockedAchievements[0].title}
                         </span>
                       )}
+                    </div>
+                  )}
+
+                  {incompleteQuizNotice && (
+                    <div className="mt-3.5 pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                      <span>{incompleteQuizNotice}</span>
                     </div>
                   )}
                 </motion.div>

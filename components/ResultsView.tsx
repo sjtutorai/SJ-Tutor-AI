@@ -4,14 +4,11 @@ import remarkGfm from 'remark-gfm';
 import { 
   Loader2, Volume2, Square, ArrowLeft, Download, Share2, 
   Mail, MessageCircle, Link, RefreshCw, Check, 
-  Copy, Layers, ArrowRight, Eye, Sparkles, BookOpen, AlertCircle,
-  CheckCircle2, Trophy
+  Copy, Layers, ArrowRight, Eye, Sparkles, BookOpen, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExportModal } from './ExportModal';
 import { useNotifications } from './NotificationContext';
-import { useGamification } from './GamificationContext';
-import { getLocalDateKey } from '../shared/gamificationConfig';
 
 interface ResultsViewProps {
   content: string;
@@ -92,11 +89,8 @@ const ResultsView: React.FC<ResultsViewProps> = ({
   onAddToMyList,
   isAddedToList = false,
   onSharePublicLink,
-  subject,
-  chapterName
 }) => {
   const { triggerToast } = useNotifications();
-  const { recordLearningEvent } = useGamification();
   const [isPlaying, setIsPlaying] = useState(false);
   const [localSaved, setLocalSaved] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -104,9 +98,7 @@ const ResultsView: React.FC<ResultsViewProps> = ({
   const [isSharingPublic, setIsSharingPublic] = useState(false);
   const [revealedContent, setRevealedContent] = useState(content);
   const [isRevealing, setIsRevealing] = useState(false);
-  const [chapterClaimed, setChapterClaimed] = useState(false);
   const [recalledIndices, setRecalledIndices] = useState<number[]>([]);
-  const [revisionClaimed, setRevisionClaimed] = useState(false);
 
   const handleSharePublicLinkClick = async () => {
     if (isSharingPublic) return;
@@ -131,34 +123,11 @@ const ResultsView: React.FC<ResultsViewProps> = ({
   const [currentCardIdx, setCurrentCardIdx] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
 
-  const handleMarkChapterComplete = async () => {
-    if (chapterClaimed || !content) return;
-    setChapterClaimed(true);
-    const cleanKey = `${(subject || 'study').toLowerCase()}_${(chapterName || title || 'chapter').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${getLocalDateKey()}`;
-    await recordLearningEvent({
-      activityType: 'chapter_complete',
-      idempotencyKey: `chapter_${cleanKey}`,
-      subject: subject || 'General Study',
-      chapter: chapterName || title || 'Chapter Study',
-    });
-  };
-
-  const handleMarkCardRecalled = async (cardIdx: number) => {
+  const handleMarkCardRecalled = (cardIdx: number) => {
     const next = recalledIndices.includes(cardIdx)
       ? recalledIndices
       : [...recalledIndices, cardIdx];
     setRecalledIndices(next);
-    if (next.length >= 2 && !revisionClaimed) {
-      setRevisionClaimed(true);
-      const cleanKey = `${(subject || 'study').toLowerCase()}_${(chapterName || title || 'revision').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${getLocalDateKey()}`;
-      await recordLearningEvent({
-        activityType: 'revision_session',
-        idempotencyKey: `flashrev_${cleanKey}`,
-        subject: subject || 'General Study',
-        chapter: chapterName || title || 'Flashcard Revision',
-        recalledCards: next.length,
-      });
-    }
   };
 
   useEffect(() => {
@@ -423,32 +392,6 @@ const ResultsView: React.FC<ResultsViewProps> = ({
                 <span>{showFlashcards ? "View Notes" : "Study Flashcards"}</span>
               </motion.button>
 
-              {/* Verified Chapter Completion Button */}
-              {!isViewingShared && (
-                <button
-                  type="button"
-                  disabled={chapterClaimed}
-                  onClick={() => void handleMarkChapterComplete()}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border whitespace-nowrap cursor-pointer ${
-                    chapterClaimed
-                      ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 cursor-default'
-                      : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600'
-                  }`}
-                >
-                  {chapterClaimed ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Chapter Completed</span>
-                    </>
-                  ) : (
-                    <>
-                      <Trophy className="w-3.5 h-3.5" />
-                      <span>Complete Chapter (+XP)</span>
-                    </>
-                  )}
-                </button>
-              )}
-
               {/* Action Buttons Toolbar */}
               <div className="flex flex-wrap items-center gap-2 bg-slate-50 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
                 {/* Save Button */}
@@ -711,17 +654,17 @@ const ResultsView: React.FC<ResultsViewProps> = ({
               </motion.button>
             </div>
 
-            {/* Active Recall Verification Strip for Revision XP */}
+            {/* Active Recall Progress Strip */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/60">
               <span className="text-xs font-semibold text-indigo-800 dark:text-indigo-200 font-mono tabular-nums">
-                Recalled: {recalledIndices.length}/{flashcards.length} cards {revisionClaimed ? '• Revision XP Earned!' : '(Recall 2+ to earn Revision XP)'}
+                Recalled: {recalledIndices.length}/{flashcards.length} cards
               </span>
               <button
                 type="button"
                 disabled={recalledIndices.includes(currentCardIdx)}
                 onClick={(e) => {
                   e.stopPropagation();
-                  void handleMarkCardRecalled(currentCardIdx);
+                  handleMarkCardRecalled(currentCardIdx);
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   recalledIndices.includes(currentCardIdx)
