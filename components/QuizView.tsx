@@ -217,13 +217,18 @@ const QuizView: React.FC<QuizViewProps> = ({
         setRingProgress(finalPercentage);
       }, 100);
 
-      if (finalPercentage >= 80) {
+      const hasEnhancedCelebration =
+        gamificationProfile?.equippedRewards?.celebration_style === 'reward_celebration_animations';
+
+      if (finalPercentage >= 80 || (hasEnhancedCelebration && finalPercentage >= 50)) {
         const confettiTimer = setTimeout(() => {
           confetti({
-            particleCount: 150,
-            spread: 80,
+            particleCount: hasEnhancedCelebration ? 190 : 150,
+            spread: hasEnhancedCelebration ? 105 : 80,
             origin: { y: 0.6 },
-            colors: ['#2563EB', '#7C3AED', '#06B6D4', '#10B981']
+            colors: hasEnhancedCelebration
+              ? ['#F59E0B', '#FBBF24', '#4F46E5', '#38BDF8', '#10B981']
+              : ['#2563EB', '#7C3AED', '#06B6D4', '#10B981'],
           });
         }, 400);
         return () => {

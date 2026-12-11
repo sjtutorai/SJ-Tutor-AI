@@ -3,6 +3,12 @@
  * Shared safely between Frontend UI and Express Backend Engine.
  */
 
+import type {
+  RewardRedemptionRecord,
+  RewardSlot,
+  StudentInventoryItem,
+} from './rewardsCatalog.js';
+
 export type GamificationActivityType =
   | 'tutor_session'
   | 'quiz_complete'
@@ -1128,7 +1134,12 @@ export interface GamificationTransaction {
   id: string;
   idempotencyKey: string;
   uid: string;
-  activityType: GamificationActivityType | 'achievement_unlock' | 'cosmetic_purchase';
+  activityType:
+    | GamificationActivityType
+    | 'achievement_unlock'
+    | 'cosmetic_purchase'
+    | 'reward_redemption'
+    | 'mystery_box_bonus';
   title: string;
   subject?: string;
   chapter?: string;
@@ -1181,6 +1192,8 @@ export interface GamificationProfileState {
   board: string;
   totalXP: number;
   availableCoins: number;
+  totalCoinsEarned?: number;
+  totalCoinsRedeemed?: number;
   currentLevel: number;
   currentRank: string;
   currentStreak: number;
@@ -1199,6 +1212,11 @@ export interface GamificationProfileState {
   isDemoAccount?: boolean;
   equippedCosmetics: Partial<Record<CosmeticCategory, string>>;
   ownedCosmetics: string[];
+  equippedRewards?: Partial<Record<RewardSlot, string>>;
+  selectedAvatarVariant?: string;
+  inventory?: StudentInventoryItem[];
+  redemptions?: RewardRedemptionRecord[];
+  activeDoubleXpUntil?: number;
   achievements: UnlockedAchievementRecord[];
   missions: MissionProgressItem[];
   completedAiTasks?: Record<string, string[]>;

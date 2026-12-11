@@ -31,6 +31,7 @@ export const ROUTE_PATH_MAP: Record<AppMode, string> = {
   [AppMode.TERMS]: "/terms",
   [AppMode.SHARED_CONTENT]: "/share",
   [AppMode.GROUP_INVITE]: "/invite",
+  [AppMode.REWARDS]: "/rewards",
 };
 
 export const ROUTE_TITLES: Record<AppMode, string> = {
@@ -52,6 +53,7 @@ export const ROUTE_TITLES: Record<AppMode, string> = {
   [AppMode.TERMS]: "Terms of Service - SJ Tutor AI",
   [AppMode.SHARED_CONTENT]: "Shared Study Guide - SJ Tutor AI",
   [AppMode.GROUP_INVITE]: "Join Study Group - SJ Tutor AI",
+  [AppMode.REWARDS]: "SJ Rewards Store - SJ Tutor AI",
 };
 
 /**
@@ -140,6 +142,8 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
     mode = AppMode.TIMER;
   } else if (cleanPath === "/profile" || cleanPath === "/account" || cleanPath === "/my-profile") {
     mode = AppMode.PROFILE;
+  } else if (cleanPath === "/rewards" || cleanPath === "/rewards-store" || cleanPath === "/store") {
+    mode = AppMode.REWARDS;
   } else if (cleanPath === "/settings" || cleanPath === "/preferences") {
     mode = AppMode.SETTINGS;
   } else if (cleanPath === "/notifications" || cleanPath === "/alerts") {

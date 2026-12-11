@@ -25,6 +25,15 @@ import {
   SubjectPerformanceStats,
   UnlockedAchievementRecord,
 } from '../../shared/gamificationConfig.js';
+import {
+  EXCLUSIVE_AVATAR_VARIANTS,
+  getStoreRewardById,
+  isRewardCurrentlyAvailable,
+  RewardRedemptionRecord,
+  RewardSlot,
+  STORE_REWARDS_CATALOG,
+  StudentInventoryItem,
+} from '../../shared/rewardsCatalog.js';
 
 const SIGNING_SECRET =
   (process.env.GAMIFICATION_SIGNING_SECRET || '').trim() ||
@@ -96,6 +105,23 @@ export interface LearningEventResult {
   completedMissions: MissionProgressItem[];
   transaction?: GamificationTransaction;
   profile: GamificationProfileState;
+  doubleXpApplied?: boolean;
+}
+
+export interface RewardRedemptionResult {
+  success: boolean;
+  duplicate?: boolean;
+  message: string;
+  profile: GamificationProfileState;
+  redemption?: RewardRedemptionRecord;
+  inventoryItem?: StudentInventoryItem;
+  transaction?: GamificationTransaction;
+  mysteryOutcome?: {
+    title: string;
+    detail: string;
+    bonusCoins?: number;
+    doubleXpHours?: number;
+  };
 }
 
 function sanitizeShortText(value: unknown, maxLen = 80, fallback = ''): string {
@@ -213,6 +239,12 @@ class GamificationEngine {
     if (!profile) {
       const snap = opts?.existingSnapshot;
       const initialXp = Math.max(0, Math.floor(Number(snap?.totalXP || 0)));
+      const initialAvailableCoins = Math.max(0, Math.floor(Number(snap?.availableCoins || 0)));
+      const initialCoinsRedeemed = Math.max(0, Math.floor(Number(snap?.totalCoinsRedeemed || 0)));
+      const initialCoinsEarned = Math.max(
+        initialAvailableCoins + initialCoinsRedeemed,
+        Math.floor(Number(snap?.totalCoinsEarned || 0))
+      );
       const levelInfo = calculateLevelProgress(initialXp);
       profile = {
         uid,
@@ -220,7 +252,9 @@ class GamificationEngine {
         classNumber,
         board,
         totalXP: initialXp,
-        availableCoins: Math.max(0, Math.floor(Number(snap?.availableCoins || 0))),
+        availableCoins: Math.max(0, initialCoinsEarned - initialCoinsRedeemed),
+        totalCoinsEarned: initialCoinsEarned,
+        totalCoinsRedeemed: initialCoinsRedeemed,
         currentLevel: levelInfo.level,
         currentRank: levelInfo.rank,
         currentStreak: Math.max(0, Math.floor(Number(snap?.currentStreak || 0))),
@@ -239,6 +273,14 @@ class GamificationEngine {
         isDemoAccount: Boolean(snap?.isDemoAccount),
         equippedCosmetics: snap?.equippedCosmetics || {},
         ownedCosmetics: Array.isArray(snap?.ownedCosmetics) ? snap.ownedCosmetics : [],
+        equippedRewards: snap?.equippedRewards ? { ...snap.equippedRewards } : {},
+        selectedAvatarVariant: sanitizeShortText(snap?.selectedAvatarVariant, 64) || undefined,
+        inventory: Array.isArray(snap?.inventory) ? snap.inventory.slice(0, 100) : [],
+        redemptions: Array.isArray(snap?.redemptions) ? snap.redemptions.slice(0, 150) : [],
+        activeDoubleXpUntil:
+          typeof snap?.activeDoubleXpUntil === 'number' && Number.isFinite(snap.activeDoubleXpUntil)
+            ? snap.activeDoubleXpUntil
+            : 0,
         achievements: Array.isArray(snap?.achievements) ? snap.achievements : [],
         missions: buildMissionsForStudent(classNumber, dateKey, weekKey, this.state.config),
         completedAiTasks: snap?.completedAiTasks && typeof snap.completedAiTasks === 'object' ? { ...snap.completedAiTasks } : {},
@@ -263,6 +305,23 @@ class GamificationEngine {
       }
       this.state.profiles[uid] = profile;
     } else {
+      // Backfill monotonic wallet counters on existing profiles
+      if (typeof profile.totalCoinsRedeemed !== 'number') {
+        profile.totalCoinsRedeemed = (profile.redemptions || []).reduce(
+          (sum, r) => sum + Math.max(0, Number(r?.coinsSpent || 0)),
+          0
+        );
+      }
+      if (typeof profile.totalCoinsEarned !== 'number') {
+        profile.totalCoinsEarned = Math.max(
+          profile.availableCoins + profile.totalCoinsRedeemed,
+          profile.availableCoins
+        );
+      }
+      if (!profile.equippedRewards) profile.equippedRewards = {};
+      if (!Array.isArray(profile.inventory)) profile.inventory = [];
+      if (!Array.isArray(profile.redemptions)) profile.redemptions = [];
+
       // Keep class/board/name synchronized with student's current onboarding profile
       if (opts?.displayName) profile.displayName = displayName;
       if (opts?.grade) profile.classNumber = classNumber;
@@ -278,11 +337,62 @@ class GamificationEngine {
           profile.currentLevel = lvl.level;
           profile.currentRank = lvl.rank;
         }
-        if (typeof snap.availableCoins === 'number') {
-          const snapCoins = Math.max(0, Math.floor(snap.availableCoins));
-          if (hadHigherSnapshotXp || snapCoins > profile.availableCoins) {
-            profile.availableCoins = Math.max(profile.availableCoins, snapCoins);
+        // Reconcile coins using monotonic earned & redeemed totals so redemptions NEVER revert!
+        const snapAvailable =
+          typeof snap.availableCoins === 'number' ? Math.max(0, Math.floor(snap.availableCoins)) : 0;
+        const snapRedeemed =
+          typeof snap.totalCoinsRedeemed === 'number'
+            ? Math.max(0, Math.floor(snap.totalCoinsRedeemed))
+            : 0;
+        const snapEarned = Math.max(
+          typeof snap.totalCoinsEarned === 'number' ? Math.floor(snap.totalCoinsEarned) : 0,
+          snapAvailable + snapRedeemed
+        );
+        const mergedEarned = Math.max(profile.totalCoinsEarned || 0, snapEarned);
+        const mergedRedeemed = Math.max(profile.totalCoinsRedeemed || 0, snapRedeemed);
+        profile.totalCoinsEarned = mergedEarned;
+        profile.totalCoinsRedeemed = mergedRedeemed;
+        profile.availableCoins = Math.max(0, mergedEarned - mergedRedeemed);
+
+        if (typeof snap.activeDoubleXpUntil === 'number' && snap.activeDoubleXpUntil > (profile.activeDoubleXpUntil || 0)) {
+          profile.activeDoubleXpUntil = snap.activeDoubleXpUntil;
+        }
+        if (Array.isArray(snap.inventory) && snap.inventory.length > 0) {
+          const byId = new Map((profile.inventory || []).map((it) => [it.id, it]));
+          for (const item of snap.inventory) {
+            if (!item?.id) continue;
+            const cur = byId.get(item.id);
+            if (!cur) {
+              byId.set(item.id, item);
+            } else if ((item.acquiredAt || 0) >= (cur.acquiredAt || 0)) {
+              byId.set(item.id, {
+                ...cur,
+                ...item,
+                usesRemaining:
+                  typeof item.usesRemaining === 'number' && typeof cur.usesRemaining === 'number'
+                    ? Math.min(item.usesRemaining, cur.usesRemaining)
+                    : item.usesRemaining ?? cur.usesRemaining,
+              });
+            }
           }
+          profile.inventory = Array.from(byId.values());
+        }
+        if (Array.isArray(snap.redemptions) && snap.redemptions.length > 0) {
+          const byId = new Map((profile.redemptions || []).map((r) => [r.id, r]));
+          for (const rec of snap.redemptions) {
+            if (rec?.id && !byId.has(rec.id)) {
+              byId.set(rec.id, rec);
+            }
+          }
+          profile.redemptions = Array.from(byId.values())
+            .sort((a, b) => b.redeemedAt - a.redeemedAt)
+            .slice(0, 150);
+        }
+        if (snap.equippedRewards && Object.keys(snap.equippedRewards).length > 0) {
+          profile.equippedRewards = { ...snap.equippedRewards, ...profile.equippedRewards };
+        }
+        if (snap.selectedAvatarVariant && !profile.selectedAvatarVariant) {
+          profile.selectedAvatarVariant = sanitizeShortText(snap.selectedAvatarVariant, 64);
         }
         if (typeof snap.totalStudyGoalsCompleted === 'number') {
           profile.totalStudyGoalsCompleted = Math.max(profile.totalStudyGoalsCompleted, Math.floor(snap.totalStudyGoalsCompleted));
@@ -528,7 +638,12 @@ class GamificationEngine {
       coinsAwarded += cfg.quizAccuracy80BonusCoins;
     }
 
-    const activityTitle = `${subject} Quiz (${correctQ}/${totalQ} · ${quizAccuracyPercent}%)`;
+    const doubleXpApplied = Boolean(profile.activeDoubleXpUntil && profile.activeDoubleXpUntil > now);
+    if (doubleXpApplied) {
+      xpAwarded = xpAwarded * 2;
+    }
+
+    const activityTitle = `${subject} Quiz (${correctQ}/${totalQ} · ${quizAccuracyPercent}%${doubleXpApplied ? ' · 2× XP' : ''})`;
     profile.totalQuizzesCompleted += 1;
     profile.totalGamesPlayed += 1;
     profile.totalPracticeQuestionsSolved += totalQ;
@@ -640,6 +755,7 @@ class GamificationEngine {
     // Apply primary + mission rewards first so level-based achievements can evaluate accurately
     profile.totalXP += xpAwarded + missionBonusXp;
     profile.availableCoins += coinsAwarded + missionBonusCoins;
+    profile.totalCoinsEarned = (profile.totalCoinsEarned || 0) + coinsAwarded + missionBonusCoins;
     let levelInfo = calculateLevelProgress(profile.totalXP);
     profile.currentLevel = levelInfo.level;
     profile.currentRank = levelInfo.rank;
@@ -658,6 +774,7 @@ class GamificationEngine {
     if (achievementBonusXp > 0 || achievementBonusCoins > 0) {
       profile.totalXP += achievementBonusXp;
       profile.availableCoins += achievementBonusCoins;
+      profile.totalCoinsEarned = (profile.totalCoinsEarned || 0) + achievementBonusCoins;
       levelInfo = calculateLevelProgress(profile.totalXP);
       profile.currentLevel = levelInfo.level;
       profile.currentRank = levelInfo.rank;
@@ -715,6 +832,7 @@ class GamificationEngine {
       completedMissions,
       transaction,
       profile,
+      doubleXpApplied,
     };
   }
 
@@ -834,6 +952,7 @@ class GamificationEngine {
 
     const now = Date.now();
     profile.availableCoins -= item.costCoins;
+    profile.totalCoinsRedeemed = (profile.totalCoinsRedeemed || 0) + item.costCoins;
     profile.ownedCosmetics.push(item.id);
     profile.equippedCosmetics[item.category] = item.id;
     profile.updatedAt = now;
@@ -887,6 +1006,377 @@ class GamificationEngine {
     profile.updatedAt = Date.now();
     this.saveState();
     return profile;
+  }
+
+  /**
+   * Authoritative, atomic SJ Rewards Store redemption.
+   * Never trusts client-supplied coin balances or prices — always looks up costCoins from STORE_REWARDS_CATALOG.
+   */
+  public redeemStoreReward(
+    uid: string,
+    rewardId: string,
+    idempotencyKey: string,
+    existingSnapshot?: Partial<GamificationProfileState>
+  ): RewardRedemptionResult {
+    const cleanUid = sanitizeShortText(uid, 128);
+    const cleanRewardId = sanitizeShortText(rewardId, 80);
+    const cleanKey = sanitizeShortText(idempotencyKey, 160);
+    if (!cleanUid || !cleanRewardId || !cleanKey) {
+      throw new Error('Valid user identity, rewardId, and idempotencyKey are required.');
+    }
+
+    const reward = getStoreRewardById(cleanRewardId);
+    if (!reward) {
+      throw new Error('Selected reward does not exist in the SJ Rewards Store.');
+    }
+
+    const now = Date.now();
+    if (!isRewardCurrentlyAvailable(reward, now)) {
+      throw new Error(`${reward.name} is no longer available for redemption.`);
+    }
+
+    const profile = this.ensureProfile(cleanUid, { existingSnapshot });
+    if (!Array.isArray(profile.inventory)) profile.inventory = [];
+    if (!Array.isArray(profile.redemptions)) profile.redemptions = [];
+    if (!profile.equippedRewards) profile.equippedRewards = {};
+
+    // 1. Strict idempotency guard — prevents double spending & duplicate retries
+    const compositeKey = `${cleanUid}::redeem::${cleanKey}`;
+    if (this.state.processedKeys[compositeKey]) {
+      const existingRedemption = profile.redemptions.find((r) => r.idempotencyKey === cleanKey);
+      const existingInv = profile.inventory.find((it) => it.rewardId === reward.id);
+      return {
+        success: true,
+        duplicate: true,
+        message: `${reward.name} was already redeemed.`,
+        profile,
+        redemption: existingRedemption,
+        inventoryItem: existingInv,
+      };
+    }
+
+    // 2. Permanent rewards cannot be redeemed twice
+    if (reward.kind === 'permanent') {
+      const alreadyOwned = profile.inventory.some((it) => it.rewardId === reward.id);
+      if (alreadyOwned) {
+        throw new Error(`You already own ${reward.name}. Visit My Inventory to equip it!`);
+      }
+    }
+
+    // 3. Authoritative wallet balance check
+    if (profile.availableCoins < reward.costCoins) {
+      const shortage = reward.costCoins - profile.availableCoins;
+      throw new Error(
+        `You need ${shortage} more SJ Coins to redeem ${reward.name}. Complete quizzes and study missions to earn more!`
+      );
+    }
+
+    // 4. Atomic coin deduction (XP is NEVER deducted!)
+    profile.availableCoins -= reward.costCoins;
+    profile.totalCoinsRedeemed = (profile.totalCoinsRedeemed || 0) + reward.costCoins;
+
+    let inventoryItem: StudentInventoryItem;
+    let activationStatus: RewardRedemptionRecord['activationStatus'] = 'ready';
+    let mysteryOutcome: RewardRedemptionResult['mysteryOutcome'] | undefined;
+
+    if (reward.slot === 'mystery_box') {
+      // Server-side deterministic-fair surprise reward resolution
+      const roll = crypto.randomInt(0, 100);
+      if (roll < 45) {
+        const bonusCoins = 250;
+        profile.availableCoins += bonusCoins;
+        profile.totalCoinsEarned = (profile.totalCoinsEarned || 0) + bonusCoins;
+        mysteryOutcome = {
+          title: 'Golden Coin Vault!',
+          detail: `Your Mystery Box revealed +${bonusCoins} bonus SJ Coins added directly to your wallet!`,
+          bonusCoins,
+        };
+      } else if (roll < 80) {
+        const hours = 24;
+        const base = Math.max(now, profile.activeDoubleXpUntil || now);
+        profile.activeDoubleXpUntil = base + hours * 60 * 60 * 1000;
+        mysteryOutcome = {
+          title: '24-Hour Double XP Surge!',
+          detail: 'Your Mystery Box activated a 2× Quiz XP Booster for the next 24 hours!',
+          doubleXpHours: hours,
+        };
+      } else {
+        const bonusCoins = 600;
+        profile.availableCoins += bonusCoins;
+        profile.totalCoinsEarned = (profile.totalCoinsEarned || 0) + bonusCoins;
+        mysteryOutcome = {
+          title: 'Jackpot Scholar Treasure!',
+          detail: `Rare discovery! +${bonusCoins} bonus SJ Coins added straight to your wallet!`,
+          bonusCoins,
+        };
+      }
+
+      const itemId = `inv_${reward.id}_${now}_${crypto.randomBytes(3).toString('hex')}`;
+      inventoryItem = {
+        id: itemId,
+        rewardId: reward.id,
+        name: reward.name,
+        category: reward.category,
+        slot: reward.slot,
+        kind: 'consumable',
+        acquiredAt: now,
+        status: 'used',
+        usesRemaining: 0,
+        totalUses: 1,
+        activatedAt: now,
+        lastRewardOutcome: `${mysteryOutcome.title} — ${mysteryOutcome.detail}`,
+      };
+      profile.inventory.unshift(inventoryItem);
+      activationStatus = 'used';
+    } else if (reward.kind === 'consumable') {
+      const addedUses = Math.max(1, reward.usesPerRedemption || 1);
+      const existing = profile.inventory.find((it) => it.rewardId === reward.id);
+      if (existing) {
+        existing.usesRemaining = (existing.usesRemaining || 0) + addedUses;
+        existing.totalUses = (existing.totalUses || 0) + addedUses;
+        if (existing.status === 'used' || existing.status === 'expired') {
+          existing.status = 'owned';
+        }
+        inventoryItem = existing;
+      } else {
+        inventoryItem = {
+          id: `inv_${reward.id}`,
+          rewardId: reward.id,
+          name: reward.name,
+          category: reward.category,
+          slot: reward.slot,
+          kind: 'consumable',
+          acquiredAt: now,
+          status: 'owned',
+          usesRemaining: addedUses,
+          totalUses: addedUses,
+        };
+        profile.inventory.unshift(inventoryItem);
+      }
+      activationStatus = 'ready';
+    } else {
+      // Permanent cosmetic/achievement/dashboard reward
+      inventoryItem = {
+        id: `inv_${reward.id}`,
+        rewardId: reward.id,
+        name: reward.name,
+        category: reward.category,
+        slot: reward.slot,
+        kind: 'permanent',
+        acquiredAt: now,
+        status: 'owned',
+        ...(reward.id === 'reward_exclusive_avatars'
+          ? { selectedVariant: EXCLUSIVE_AVATAR_VARIANTS[0].id }
+          : {}),
+      };
+      profile.inventory.unshift(inventoryItem);
+      if (reward.cosmeticCategoryBridge && !profile.ownedCosmetics.includes(reward.id)) {
+        profile.ownedCosmetics.push(reward.id);
+      }
+      activationStatus = 'ready';
+    }
+
+    const txId = `rew_${now}_${crypto.randomBytes(4).toString('hex')}`;
+    const receiptSignature = signReceipt({
+      id: txId,
+      uid: cleanUid,
+      activityType: 'reward_redemption',
+      xpDelta: 0,
+      coinsDelta: -reward.costCoins,
+      createdAt: now,
+    });
+
+    const transaction: GamificationTransaction = {
+      id: txId,
+      idempotencyKey: cleanKey,
+      uid: cleanUid,
+      activityType: 'reward_redemption',
+      title: `Redeemed: ${reward.name}`,
+      xpDelta: 0,
+      coinsDelta: -reward.costCoins,
+      createdAt: now,
+      verified: true,
+      receiptSignature,
+      metadata: {
+        rewardId: reward.id,
+        category: reward.category,
+        kind: reward.kind,
+      },
+    };
+
+    const redemption: RewardRedemptionRecord = {
+      id: `red_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      idempotencyKey: cleanKey,
+      uid: cleanUid,
+      rewardId: reward.id,
+      rewardName: reward.name,
+      category: reward.category,
+      slot: reward.slot,
+      kind: reward.kind,
+      coinsSpent: reward.costCoins,
+      redeemedAt: now,
+      transactionStatus: 'completed',
+      activationStatus,
+      inventoryItemId: inventoryItem.id,
+      outcomeSummary: mysteryOutcome ? `${mysteryOutcome.title}: ${mysteryOutcome.detail}` : undefined,
+      receiptSignature,
+    };
+
+    profile.redemptions.unshift(redemption);
+    profile.redemptions = profile.redemptions.slice(0, 150);
+    profile.updatedAt = now;
+
+    this.state.processedKeys[compositeKey] = { uid: cleanUid, txId, processedAt: now };
+    this.recordTransaction(transaction);
+    this.saveState();
+
+    return {
+      success: true,
+      message: mysteryOutcome
+        ? `Opened ${reward.name}! ${mysteryOutcome.title}`
+        : `Successfully redeemed ${reward.name}!`,
+      profile,
+      redemption,
+      inventoryItem,
+      transaction,
+      mysteryOutcome,
+    };
+  }
+
+  public equipStoreReward(
+    uid: string,
+    slot: RewardSlot,
+    rewardId: string | null,
+    avatarVariant?: string,
+    existingSnapshot?: Partial<GamificationProfileState>
+  ): GamificationProfileState {
+    const profile = this.ensureProfile(uid, { existingSnapshot });
+    if (!profile.equippedRewards) profile.equippedRewards = {};
+    if (!Array.isArray(profile.inventory)) profile.inventory = [];
+    if (!Array.isArray(profile.redemptions)) profile.redemptions = [];
+
+    if (rewardId === null) {
+      const prevRewardId = profile.equippedRewards[slot];
+      delete profile.equippedRewards[slot];
+      if (prevRewardId) {
+        const prevMeta = getStoreRewardById(prevRewardId);
+        if (prevMeta?.cosmeticCategoryBridge && profile.equippedCosmetics[prevMeta.cosmeticCategoryBridge] === prevRewardId) {
+          delete profile.equippedCosmetics[prevMeta.cosmeticCategoryBridge];
+        }
+      }
+      for (const item of profile.inventory) {
+        if (item.slot === slot && item.kind === 'permanent') {
+          item.status = 'owned';
+        }
+      }
+      for (const red of profile.redemptions) {
+        if (red.slot === slot && red.activationStatus === 'equipped') {
+          red.activationStatus = 'ready';
+        }
+      }
+    } else {
+      const reward = getStoreRewardById(rewardId);
+      if (!reward || reward.slot !== slot) {
+        throw new Error('Invalid reward or slot.');
+      }
+      const owned = profile.inventory.find((it) => it.rewardId === rewardId);
+      if (!owned) {
+        throw new Error(`You must redeem ${reward.name} before equipping it.`);
+      }
+
+      profile.equippedRewards[slot] = rewardId;
+      if (reward.cosmeticCategoryBridge) {
+        profile.equippedCosmetics[reward.cosmeticCategoryBridge] = rewardId;
+      }
+      if (reward.id === 'reward_exclusive_avatars') {
+        const validVariant = EXCLUSIVE_AVATAR_VARIANTS.find((v) => v.id === avatarVariant);
+        const chosen = validVariant ? validVariant.id : owned.selectedVariant || EXCLUSIVE_AVATAR_VARIANTS[0].id;
+        owned.selectedVariant = chosen;
+        profile.selectedAvatarVariant = chosen;
+      }
+
+      for (const item of profile.inventory) {
+        if (item.slot === slot && item.kind === 'permanent') {
+          item.status = item.rewardId === rewardId ? 'equipped' : 'owned';
+        }
+      }
+      for (const red of profile.redemptions) {
+        if (red.slot === slot && red.kind === 'permanent') {
+          red.activationStatus = red.rewardId === rewardId ? 'equipped' : 'ready';
+        }
+      }
+    }
+
+    profile.updatedAt = Date.now();
+    this.saveState();
+    return profile;
+  }
+
+  public activateConsumableReward(
+    uid: string,
+    inventoryItemId: string,
+    existingSnapshot?: Partial<GamificationProfileState>
+  ): {
+    success: boolean;
+    message: string;
+    profile: GamificationProfileState;
+    expiresAt?: number;
+  } {
+    const profile = this.ensureProfile(uid, { existingSnapshot });
+    if (!Array.isArray(profile.inventory)) profile.inventory = [];
+    if (!Array.isArray(profile.redemptions)) profile.redemptions = [];
+
+    const item = profile.inventory.find(
+      (it) => it.id === inventoryItemId || it.rewardId === inventoryItemId
+    );
+    if (!item) {
+      throw new Error('Reward item not found in your inventory.');
+    }
+    if (item.kind !== 'consumable') {
+      throw new Error('This reward is permanent and can be equipped directly.');
+    }
+    const usesLeft = Math.max(0, Number(item.usesRemaining || 0));
+    if (usesLeft <= 0) {
+      throw new Error(`No remaining uses left for ${item.name}. Redeem another pack in the store!`);
+    }
+
+    const reward = getStoreRewardById(item.rewardId);
+    const now = Date.now();
+
+    if (item.rewardId === 'reward_double_xp_booster') {
+      const durationHours = reward?.durationHours || 24;
+      const baseTime = Math.max(now, profile.activeDoubleXpUntil || now);
+      const expiresAt = baseTime + durationHours * 60 * 60 * 1000;
+      profile.activeDoubleXpUntil = expiresAt;
+
+      item.usesRemaining = usesLeft - 1;
+      item.activatedAt = now;
+      item.expiresAt = expiresAt;
+      item.status = 'active';
+
+      // Update the oldest 'ready' redemption record for this booster
+      const readyRedemption = [...profile.redemptions]
+        .reverse()
+        .find((r) => r.rewardId === item.rewardId && r.activationStatus === 'ready');
+      if (readyRedemption) {
+        readyRedemption.activationStatus = 'active';
+      }
+
+      profile.updatedAt = now;
+      this.saveState();
+      return {
+        success: true,
+        message: `Double XP Booster activated! Earn 2× Quiz XP for the next ${durationHours} hours.`,
+        profile,
+        expiresAt,
+      };
+    }
+
+    throw new Error('This consumable reward cannot be activated manually.');
+  }
+
+  public getRewardsCatalog() {
+    return STORE_REWARDS_CATALOG;
   }
 
   public updatePreferences(uid: string, leaderboardOptOut: boolean): GamificationProfileState {

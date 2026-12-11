@@ -15,7 +15,10 @@ import {
   Target,
   TrendingUp,
   Trophy,
+  Zap,
 } from 'lucide-react';
+import { formatRemainingTimeShort, getStoreRewardById } from '../shared/rewardsCatalog';
+import { ShoppingBagCoinIcon } from './ShoppingBagCoinIcon';
 import { AppMode, UserProfile } from '../types';
 import { useGamification } from './GamificationContext';
 import {
@@ -51,7 +54,15 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   onNavigateMode,
   onQuickSubjectStudy,
 }) => {
-  const { profile, levelInfo, adaptiveProfile: contextAdaptiveProfile, config, isLoading } = useGamification();
+  const {
+    profile,
+    levelInfo,
+    adaptiveProfile: contextAdaptiveProfile,
+    config,
+    isLoading,
+    isDoubleXpActive,
+    doubleXpExpiresAt,
+  } = useGamification();
   const [missionTab, setMissionTab] = useState<'daily' | 'weekly'>('daily');
   const [aiRecs, setAiRecs] = useState<AdaptiveRecommendationItem[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
@@ -340,15 +351,76 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     }
   };
 
-  const accentBarGradient =
-    equippedDashboardAccent?.previewClass || 'from-indigo-600 via-blue-600 to-violet-600';
+  const equippedRewards = profile?.equippedRewards || {};
+  const hasAuroraDashboardBg =
+    equippedRewards.dashboard_background === 'reward_dashboard_background';
+  const hasAnimatedEffects =
+    equippedRewards.dashboard_effects === 'reward_animated_dashboard_effects';
+  const hasExclusiveWidget =
+    equippedRewards.dashboard_widgets === 'reward_exclusive_dashboard_widgets';
+  const hasSpecialGreeting =
+    equippedRewards.greeting_style === 'reward_special_greeting_messages';
+  const equippedTitleMeta = equippedRewards.title
+    ? getStoreRewardById(equippedRewards.title)
+    : undefined;
+
+  const overallAccuracy = useMemo(() => {
+    const stats = Object.values(profile?.subjectStats || {});
+    const q = stats.reduce((sum, s) => sum + (s.questionsAnswered || 0), 0);
+    const c = stats.reduce((sum, s) => sum + (s.correctAnswers || 0), 0);
+    return q > 0 ? Math.round((c / q) * 100) : 0;
+  }, [profile?.subjectStats]);
+
+  const accentBarGradient = hasAuroraDashboardBg
+    ? 'from-sky-500 via-indigo-500 to-amber-400'
+    : equippedDashboardAccent?.previewClass || 'from-indigo-600 via-blue-600 to-violet-600';
 
   return (
     <section aria-label="Student Learning Progression and Missions" className="space-y-5">
       {/* Row A: Level, Rank, Coins & Class-Adaptive Mode Banner */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 shadow-[0_6px_28px_-8px_rgba(15,23,42,0.08)] overflow-hidden">
+      <div
+        className={`relative rounded-2xl border shadow-[0_6px_28px_-8px_rgba(15,23,42,0.08)] overflow-hidden ${
+          hasAuroraDashboardBg
+            ? 'bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border-indigo-700/60 text-white'
+            : 'bg-white dark:bg-slate-900 border-slate-200/85 dark:border-slate-800'
+        }`}
+      >
+        {hasAnimatedEffects && (
+          <div
+            className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-indigo-500/20 blur-3xl animate-pulse"
+            aria-hidden="true"
+          />
+        )}
         <div className={`h-1.5 w-full bg-gradient-to-r ${accentBarGradient}`} />
-        <div className="p-4 sm:p-6">
+        <div className="relative z-10 p-4 sm:p-6">
+          {hasSpecialGreeting && (
+            <div
+              className={`mb-3.5 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 ${
+                hasAuroraDashboardBg
+                  ? 'bg-white/10 text-sky-200 border border-white/10'
+                  : 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 border border-sky-200/70 dark:border-sky-800/60'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span>
+                Welcome back, <strong>{userProfile.displayName || profile?.displayName || 'Scholar'}</strong>
+                {equippedTitleMeta?.titleBadgeText ? ` (${equippedTitleMeta.titleBadgeText})` : ''} — every completed quiz brings you closer to your next milestone!
+              </span>
+            </div>
+          )}
+
+          {isDoubleXpActive && doubleXpExpiresAt > Date.now() && (
+            <div className="mb-3.5 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 fill-current" />
+                Double XP Booster Active — All completed quizzes award 2× XP!
+              </span>
+              <span className="font-mono tabular-nums shrink-0">
+                {formatRemainingTimeShort(doubleXpExpiresAt)}
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Identity & Level Progress */}
             <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -427,6 +499,15 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
 
               <button
                 type="button"
+                onClick={() => onNavigateMode(AppMode.REWARDS)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShoppingBagCoinIcon className="w-3.5 h-3.5" />
+                <span>Rewards Store</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onNavigateMode(AppMode.PROFILE)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -436,6 +517,66 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               </button>
             </div>
           </div>
+
+          {/* Exclusive Dashboard Widget (Unlocked & Equipped from SJ Rewards Store) */}
+          {hasExclusiveWidget && (
+            <div
+              className={`mt-4 pt-3.5 border-t grid grid-cols-2 sm:grid-cols-4 gap-3 ${
+                hasAuroraDashboardBg
+                  ? 'border-white/10'
+                  : 'border-slate-100 dark:border-slate-800'
+              }`}
+            >
+              <div
+                className={`rounded-xl px-3 py-2.5 ${
+                  hasAuroraDashboardBg ? 'bg-white/10' : 'bg-slate-50 dark:bg-slate-800/70'
+                }`}
+              >
+                <p className={`text-[10px] font-semibold uppercase tracking-wider ${hasAuroraDashboardBg ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Quizzes Solved
+                </p>
+                <p className={`text-base font-extrabold font-mono tabular-nums mt-0.5 ${hasAuroraDashboardBg ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+                  {(profile?.totalQuizzesCompleted || 0).toLocaleString()}
+                </p>
+              </div>
+              <div
+                className={`rounded-xl px-3 py-2.5 ${
+                  hasAuroraDashboardBg ? 'bg-white/10' : 'bg-slate-50 dark:bg-slate-800/70'
+                }`}
+              >
+                <p className={`text-[10px] font-semibold uppercase tracking-wider ${hasAuroraDashboardBg ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Avg Accuracy
+                </p>
+                <p className={`text-base font-extrabold font-mono tabular-nums mt-0.5 ${hasAuroraDashboardBg ? 'text-emerald-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                  {overallAccuracy}%
+                </p>
+              </div>
+              <div
+                className={`rounded-xl px-3 py-2.5 ${
+                  hasAuroraDashboardBg ? 'bg-white/10' : 'bg-slate-50 dark:bg-slate-800/70'
+                }`}
+              >
+                <p className={`text-[10px] font-semibold uppercase tracking-wider ${hasAuroraDashboardBg ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Questions Solved
+                </p>
+                <p className={`text-base font-extrabold font-mono tabular-nums mt-0.5 ${hasAuroraDashboardBg ? 'text-sky-300' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                  {(profile?.totalPracticeQuestionsSolved || 0).toLocaleString()}
+                </p>
+              </div>
+              <div
+                className={`rounded-xl px-3 py-2.5 ${
+                  hasAuroraDashboardBg ? 'bg-white/10' : 'bg-slate-50 dark:bg-slate-800/70'
+                }`}
+              >
+                <p className={`text-[10px] font-semibold uppercase tracking-wider ${hasAuroraDashboardBg ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Lifetime Coins
+                </p>
+                <p className={`text-base font-extrabold font-mono tabular-nums mt-0.5 ${hasAuroraDashboardBg ? 'text-amber-300' : 'text-amber-600 dark:text-amber-400'}`}>
+                  {Math.max(profile?.totalCoinsEarned || 0, profile?.availableCoins || 0).toLocaleString()}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Class 10 / 12 Strict Separation Notice between Academic Marks and Gamification */}
           {adaptiveProfile.examMarksSeparated && (

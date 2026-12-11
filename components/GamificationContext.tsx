@@ -45,18 +45,30 @@ import {
   UnlockedAchievementRecord,
 } from '../shared/gamificationConfig';
 import {
+  activateConsumableRewardItem,
   ClientLearningEventResponse,
+  ClientRewardRedemptionResponse,
   equipCosmeticItem,
+  equipStoreRewardItem,
   fetchGamificationLeaderboard,
   purchaseCosmeticItem,
   readFirestoreGamificationSnapshot,
   readFirestoreGamificationTransactions,
+  readFirestoreRewardRedemptions,
+  redeemStoreRewardItem,
   saveGamificationStateToFirestore,
   submitLearningEvent,
   subscribeToGamificationProfile,
   syncGamificationProfile,
   updateLeaderboardPrivacy,
 } from '../services/gamificationService';
+import {
+  RewardRedemptionRecord,
+  RewardSlot,
+  STORE_REWARDS_CATALOG,
+  StoreRewardItem,
+  StudentInventoryItem,
+} from '../shared/rewardsCatalog';
 import { safeLocalStorageSet } from '../utils/storageGuard';
 
 interface CelebrationToastItem {
@@ -113,6 +125,9 @@ interface GamificationContextValue {
   config: RewardRuleConfig;
   achievementsCatalog: AchievementDefinition[];
   cosmeticsCatalog: CosmeticItem[];
+  rewardsCatalog: StoreRewardItem[];
+  isDoubleXpActive: boolean;
+  doubleXpExpiresAt: number;
   isLoading: boolean;
   isQuizOrExamActive: boolean;
   setQuizOrExamActive: (active: boolean) => void;
@@ -123,6 +138,11 @@ interface GamificationContextValue {
   ) => Promise<ClientLearningEventResponse | null>;
   purchaseCosmetic: (itemId: string) => Promise<{ success: boolean; message: string }>;
   equipCosmetic: (category: CosmeticCategory, itemId: string | null) => Promise<void>;
+  redeemReward: (rewardId: string) => Promise<ClientRewardRedemptionResponse>;
+  equipReward: (slot: RewardSlot, rewardId: string | null, avatarVariant?: string) => Promise<void>;
+  activateReward: (
+    inventoryItemId: string
+  ) => Promise<{ success: boolean; message: string; expiresAt?: number }>;
   setLeaderboardOptOut: (optOut: boolean) => Promise<void>;
   fetchLeaderboard: (params: {
     type: 'class' | 'subject' | 'weekly' | 'monthly' | 'friends';
@@ -144,6 +164,9 @@ const GamificationContext = createContext<GamificationContextValue>({
   config: DEFAULT_REWARD_CONFIG,
   achievementsCatalog: INITIAL_ACHIEVEMENTS,
   cosmeticsCatalog: COSMETIC_CATALOG,
+  rewardsCatalog: STORE_REWARDS_CATALOG,
+  isDoubleXpActive: false,
+  doubleXpExpiresAt: 0,
   isLoading: false,
   isQuizOrExamActive: false,
   setQuizOrExamActive: () => {},
@@ -152,6 +175,13 @@ const GamificationContext = createContext<GamificationContextValue>({
   recordLearningEvent: async () => null,
   purchaseCosmetic: async () => ({ success: false, message: 'Not initialized' }),
   equipCosmetic: async () => {},
+  redeemReward: async () => ({
+    success: false,
+    message: 'Not initialized',
+    profile: {} as GamificationProfileState,
+  }),
+  equipReward: async () => {},
+  activateReward: async () => ({ success: false, message: 'Not initialized' }),
   setLeaderboardOptOut: async () => {},
   fetchLeaderboard: async () => [],
 });
@@ -258,11 +288,15 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         Math.floor(Number(snap?.totalXP || 0)),
         Math.floor(Number(prev?.totalXP || 0))
       );
-      const availableCoins = Math.max(
-        0,
-        Math.floor(Number(snap?.availableCoins || 0)),
-        Math.floor(Number(prev?.availableCoins || 0))
-      );
+      const snapAvail = Math.max(0, Math.floor(Number(snap?.availableCoins || 0)));
+      const prevAvail = Math.max(0, Math.floor(Number(prev?.availableCoins || 0)));
+      const snapRedeemed = Math.max(0, Math.floor(Number(snap?.totalCoinsRedeemed || 0)));
+      const prevRedeemed = Math.max(0, Math.floor(Number(prev?.totalCoinsRedeemed || 0)));
+      const snapEarned = Math.max(Math.floor(Number(snap?.totalCoinsEarned || 0)), snapAvail + snapRedeemed);
+      const prevEarned = Math.max(Math.floor(Number(prev?.totalCoinsEarned || 0)), prevAvail + prevRedeemed);
+      const totalCoinsEarned = Math.max(snapEarned, prevEarned);
+      const totalCoinsRedeemed = Math.max(snapRedeemed, prevRedeemed);
+      const availableCoins = Math.max(0, totalCoinsEarned - totalCoinsRedeemed);
       const level = calculateLevelProgress(totalXP);
 
       const expectedMissions = buildMissionsForStudent(classNum, dateKey, weekKey, config);
@@ -301,6 +335,39 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (a?.achievementId) achMap.set(a.achievementId, a);
       });
 
+      const snapIsNewer = Number(snap?.updatedAt || 0) >= Number(prev?.updatedAt || 0);
+      const invMap = new Map<string, StudentInventoryItem>();
+      [...(prev?.inventory || []), ...(snap?.inventory || [])].forEach((item) => {
+        if (!item?.id) return;
+        const existing = invMap.get(item.id);
+        if (!existing) {
+          invMap.set(item.id, item);
+        } else {
+          const chosen = snapIsNewer ? item : existing;
+          invMap.set(item.id, {
+            ...existing,
+            ...chosen,
+            usesRemaining:
+              typeof item.usesRemaining === 'number' && typeof existing.usesRemaining === 'number'
+                ? Math.min(item.usesRemaining, existing.usesRemaining)
+                : chosen.usesRemaining,
+          });
+        }
+      });
+
+      const redMap = new Map<string, RewardRedemptionRecord>();
+      [...(prev?.redemptions || []), ...(snap?.redemptions || [])].forEach((rec) => {
+        if (!rec?.id) return;
+        const existing = redMap.get(rec.id);
+        if (!existing || snapIsNewer) {
+          redMap.set(rec.id, rec);
+        }
+      });
+
+      const equippedRewards = snapIsNewer
+        ? { ...(prev?.equippedRewards || {}), ...(snap?.equippedRewards || {}) }
+        : { ...(snap?.equippedRewards || {}), ...(prev?.equippedRewards || {}) };
+
       return {
         uid: identity.uid,
         displayName: identity.displayName || snap?.displayName || prev?.displayName || 'Scholar',
@@ -308,6 +375,8 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         board,
         totalXP,
         availableCoins,
+        totalCoinsEarned,
+        totalCoinsRedeemed,
         currentLevel: level.level,
         currentRank: level.rank,
         currentStreak: Math.max(Number(snap?.currentStreak || 0), Number(prev?.currentStreak || 0)),
@@ -325,6 +394,19 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         leaderboardOptOut: Boolean(snap?.leaderboardOptOut ?? prev?.leaderboardOptOut),
         equippedCosmetics: { ...(prev?.equippedCosmetics || {}), ...(snap?.equippedCosmetics || {}) },
         ownedCosmetics: Array.from(new Set([...(prev?.ownedCosmetics || []), ...(snap?.ownedCosmetics || [])])),
+        equippedRewards,
+        selectedAvatarVariant:
+          (snapIsNewer ? snap?.selectedAvatarVariant : prev?.selectedAvatarVariant) ||
+          snap?.selectedAvatarVariant ||
+          prev?.selectedAvatarVariant,
+        inventory: Array.from(invMap.values()),
+        redemptions: Array.from(redMap.values())
+          .sort((a, b) => b.redeemedAt - a.redeemedAt)
+          .slice(0, 150),
+        activeDoubleXpUntil: Math.max(
+          Number(snap?.activeDoubleXpUntil || 0),
+          Number(prev?.activeDoubleXpUntil || 0)
+        ),
         achievements: Array.from(achMap.values()),
         missions,
         completedAiTasks: mergedAiTasks,
@@ -358,11 +440,23 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       setIsLoading(true);
       try {
-        const [res, firestoreTxs] = await Promise.all([
+        const [res, firestoreTxs, firestoreRedemptions] = await Promise.all([
           syncGamificationProfile(identity),
           readFirestoreGamificationTransactions(identity.uid, 30),
+          readFirestoreRewardRedemptions(identity.uid, 60),
         ]);
-        setProfile((prev) => buildMergedProfileFromSnapshot(identity, res.profile, prev));
+        const mergedProfileInput: Partial<GamificationProfileState> = {
+          ...res.profile,
+          redemptions:
+            firestoreRedemptions.length > 0
+              ? Array.from(
+                  new Map(
+                    [...(res.profile?.redemptions || []), ...firestoreRedemptions].map((r) => [r.id, r])
+                  ).values()
+                ).sort((a, b) => b.redeemedAt - a.redeemedAt)
+              : res.profile?.redemptions,
+        };
+        setProfile((prev) => buildMergedProfileFromSnapshot(identity, mergedProfileInput, prev));
         const txMap = new Map<string, GamificationTransaction>();
         [...(res.transactions || []), ...firestoreTxs].forEach((t) => {
           if (t?.id) txMap.set(t.id, t);
@@ -377,11 +471,28 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (res.cosmeticsCatalog) setCosmeticsCatalog(res.cosmeticsCatalog);
       } catch (err) {
         console.warn('[GamificationContext] Server sync failed, hydrating directly from Firestore:', err);
-        const [firestoreSnap, firestoreTxs] = await Promise.all([
+        const [firestoreSnap, firestoreTxs, firestoreRedemptions] = await Promise.all([
           readFirestoreGamificationSnapshot(identity.uid),
           readFirestoreGamificationTransactions(identity.uid, 30),
+          readFirestoreRewardRedemptions(identity.uid, 60),
         ]);
-        setProfile((prev) => buildMergedProfileFromSnapshot(identity, firestoreSnap, prev));
+        const mergedSnap = firestoreSnap
+          ? {
+              ...firestoreSnap,
+              redemptions:
+                firestoreRedemptions.length > 0
+                  ? Array.from(
+                      new Map(
+                        [...(firestoreSnap.redemptions || []), ...firestoreRedemptions].map((r) => [
+                          r.id,
+                          r,
+                        ])
+                      ).values()
+                    ).sort((a, b) => b.redeemedAt - a.redeemedAt)
+                  : firestoreSnap.redemptions,
+            }
+          : firestoreSnap;
+        setProfile((prev) => buildMergedProfileFromSnapshot(identity, mergedSnap, prev));
         if (firestoreTxs.length > 0) {
           setTransactions(firestoreTxs);
         }
@@ -622,7 +733,14 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           xpAwarded += config.quizAccuracy80BonusXp || 15;
           coinsAwarded += config.quizAccuracy80BonusCoins || 5;
         }
-        const title = `${subject} Quiz (${correctQ}/${totalQ} · ${accuracyPercent}%)`;
+        const now = Date.now();
+        const doubleXpApplied = Boolean(
+          baseProfile.activeDoubleXpUntil && baseProfile.activeDoubleXpUntil > now
+        );
+        if (doubleXpApplied) {
+          xpAwarded = xpAwarded * 2;
+        }
+        const title = `${subject} Quiz (${correctQ}/${totalQ} · ${accuracyPercent}%${doubleXpApplied ? ' · 2× XP' : ''})`;
 
         const updatedCompletedAi: Record<string, string[]> = { ...(baseProfile.completedAiTasks || {}) };
         if (opts.goalId) {
@@ -670,13 +788,18 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const previousLevel = baseProfile.currentLevel;
         const nextTotalXP = baseProfile.totalXP + totalXpDelta;
         const nextCoins = baseProfile.availableCoins + totalCoinsDelta;
+        const nextTotalEarned =
+          Math.max(
+            baseProfile.totalCoinsEarned || 0,
+            baseProfile.availableCoins + (baseProfile.totalCoinsRedeemed || 0)
+          ) + totalCoinsDelta;
         const nextLevelInfo = calculateLevelProgress(nextTotalXP);
-        const now = Date.now();
 
         const nextProfile: GamificationProfileState = {
           ...baseProfile,
           totalXP: nextTotalXP,
           availableCoins: nextCoins,
+          totalCoinsEarned: nextTotalEarned,
           currentLevel: nextLevelInfo.level,
           currentRank: nextLevelInfo.rank,
           lastStudyDate: dateKey,
@@ -772,6 +895,78 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     []
   );
 
+  const redeemReward = useCallback(
+    async (rewardId: string): Promise<ClientRewardRedemptionResponse> => {
+      const uid = identityRef.current?.uid || auth?.currentUser?.uid;
+      if (!uid) {
+        throw new Error('Please sign in to redeem SJ Rewards.');
+      }
+      const idempotencyKey = `redeem_${uid}_${rewardId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const res = await redeemStoreRewardItem(
+        uid,
+        rewardId,
+        idempotencyKey,
+        profileRef.current || undefined
+      );
+      if (res.profile) {
+        profileRef.current = res.profile;
+        setProfile(res.profile);
+      }
+      if (res.transaction) {
+        setTransactions((prev) => [
+          res.transaction!,
+          ...prev.filter((t) => t.id !== res.transaction!.id),
+        ].slice(0, 40));
+      }
+      return res;
+    },
+    []
+  );
+
+  const equipReward = useCallback(
+    async (slot: RewardSlot, rewardId: string | null, avatarVariant?: string) => {
+      const uid = identityRef.current?.uid || auth?.currentUser?.uid;
+      if (!uid) throw new Error('Please sign in to customize your rewards.');
+      const res = await equipStoreRewardItem(
+        uid,
+        slot,
+        rewardId,
+        avatarVariant,
+        profileRef.current || undefined
+      );
+      if (res.profile) {
+        profileRef.current = res.profile;
+        setProfile(res.profile);
+      }
+    },
+    []
+  );
+
+  const activateReward = useCallback(
+    async (
+      inventoryItemId: string
+    ): Promise<{ success: boolean; message: string; expiresAt?: number }> => {
+      const uid = identityRef.current?.uid || auth?.currentUser?.uid;
+      if (!uid) throw new Error('Please sign in to activate boosters.');
+      const res = await activateConsumableRewardItem(
+        uid,
+        inventoryItemId,
+        profileRef.current || undefined
+      );
+      if (res.profile) {
+        profileRef.current = res.profile;
+        setProfile(res.profile);
+      }
+      enqueueToast({
+        kind: 'xp',
+        title: 'Double XP Booster Activated!',
+        subtitle: res.message,
+      });
+      return { success: res.success, message: res.message, expiresAt: res.expiresAt };
+    },
+    [enqueueToast]
+  );
+
   const setLeaderboardOptOut = useCallback(async (optOut: boolean) => {
     const uid = identityRef.current?.uid || auth?.currentUser?.uid;
     if (!uid) return;
@@ -807,6 +1002,9 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     [activeIdentity?.grade, activeIdentity?.board, profile?.classNumber, profile?.board]
   );
 
+  const doubleXpExpiresAt = Number(profile?.activeDoubleXpUntil || 0);
+  const isDoubleXpActive = doubleXpExpiresAt > Date.now();
+
   const value = useMemo<GamificationContextValue>(
     () => ({
       profile,
@@ -816,6 +1014,9 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       config,
       achievementsCatalog,
       cosmeticsCatalog,
+      rewardsCatalog: STORE_REWARDS_CATALOG,
+      isDoubleXpActive,
+      doubleXpExpiresAt,
       isLoading,
       isQuizOrExamActive,
       setQuizOrExamActive,
@@ -824,6 +1025,9 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       recordLearningEvent,
       purchaseCosmetic,
       equipCosmetic,
+      redeemReward,
+      equipReward,
+      activateReward,
       setLeaderboardOptOut,
       fetchLeaderboard,
     }),
@@ -835,6 +1039,8 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       config,
       achievementsCatalog,
       cosmeticsCatalog,
+      isDoubleXpActive,
+      doubleXpExpiresAt,
       isLoading,
       isQuizOrExamActive,
       syncStudentIdentity,
@@ -842,6 +1048,9 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       recordLearningEvent,
       purchaseCosmetic,
       equipCosmetic,
+      redeemReward,
+      equipReward,
+      activateReward,
       setLeaderboardOptOut,
       fetchLeaderboard,
     ]

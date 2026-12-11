@@ -10,6 +10,11 @@ import {
   parseStudentClassNumber,
   StudentClassNumber,
 } from '../../shared/gamificationConfig.js';
+import {
+  REWARD_CATEGORIES,
+  RewardSlot,
+  STORE_REWARDS_CATALOG,
+} from '../../shared/rewardsCatalog.js';
 
 const router = Router();
 const ADMIN_EMAIL = 'sjtutorai@gmail.com';
@@ -182,6 +187,99 @@ router.post('/cosmetics/equip', async (req: Request, res: Response) => {
     res.json({ success: true, profile });
   } catch (err: any) {
     res.status(400).json({ success: false, error: err?.message || 'Could not update customization.' });
+  }
+});
+
+// 5b. SJ Rewards Store Catalog (authoritative read-only pricing & categories)
+router.get('/rewards/catalog', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    categories: REWARD_CATEGORIES,
+    rewards: STORE_REWARDS_CATALOG,
+  });
+});
+
+// 5c. Atomic Reward Redemption (server validates reward price & wallet balance; prevents duplicate claims)
+router.post('/rewards/redeem', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required to redeem rewards.' });
+    }
+    const rewardId = typeof body.rewardId === 'string' ? body.rewardId.trim() : '';
+    const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+    if (!rewardId || !idempotencyKey) {
+      return res.status(400).json({ success: false, error: 'rewardId and idempotencyKey are required.' });
+    }
+
+    const result = gamificationEngine.redeemStoreReward(
+      caller.uid,
+      rewardId,
+      idempotencyKey,
+      body.existingSnapshot
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Could not complete redemption.' });
+  }
+});
+
+// 5d. Equip or unequip an owned reward in My Inventory
+router.post('/rewards/equip', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required.' });
+    }
+    const slot = String(body.slot || '').trim() as RewardSlot;
+    const rewardId = body.rewardId === null ? null : String(body.rewardId || '').trim();
+    const avatarVariant =
+      typeof body.avatarVariant === 'string' ? body.avatarVariant.trim() : undefined;
+
+    if (!slot) {
+      return res.status(400).json({ success: false, error: 'Reward slot is required.' });
+    }
+
+    const profile = gamificationEngine.equipStoreReward(
+      caller.uid,
+      slot,
+      rewardId,
+      avatarVariant,
+      body.existingSnapshot
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, profile });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Could not update equipped reward.' });
+  }
+});
+
+// 5e. Activate an owned consumable reward (e.g. Double XP Booster)
+router.post('/rewards/activate', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const caller = await resolveVerifiedCaller(req, body.uid);
+    if (!caller) {
+      return res.status(401).json({ success: false, error: 'Authentication required.' });
+    }
+    const inventoryItemId = typeof body.inventoryItemId === 'string' ? body.inventoryItemId.trim() : '';
+    if (!inventoryItemId) {
+      return res.status(400).json({ success: false, error: 'inventoryItemId is required.' });
+    }
+
+    const result = gamificationEngine.activateConsumableReward(
+      caller.uid,
+      inventoryItemId,
+      body.existingSnapshot
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Could not activate reward.' });
   }
 });
 

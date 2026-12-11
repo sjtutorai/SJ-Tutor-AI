@@ -50,6 +50,9 @@ import NotificationDropdown from "./components/NotificationDropdown";
 import Tutorial from "./components/Tutorial";
 import { useStreak } from "./components/StreakContext";
 import { useGamification } from "./components/GamificationContext";
+import RewardsStoreView from "./components/RewardsStoreView";
+import { ShoppingBagCoinIcon } from "./components/ShoppingBagCoinIcon";
+import { EquippedAvatarCrest } from "./components/RewardArtwork";
 import { safeLocalStorageSet } from "./utils/storageGuard";
 import { FloatingStreakWidget } from "./components/FloatingStreakWidget";
 import { DeepWorkFocusMode } from "./components/DeepWorkFocusMode";
@@ -936,6 +939,14 @@ const App: React.FC = () => {
           title: 'Student Profile & Goals | SJ Tutor AI',
           description: 'View your student profile, academic grades, badges, and learning goals in SJ Tutor AI.',
           canonicalPath: '/profile',
+          noindex: true,
+        });
+        break;
+      case AppMode.REWARDS:
+        SEOService.updateSEO({
+          title: 'SJ Rewards Store | SJ Tutor AI',
+          description: 'Earn SJ Coins through learning and redeem exclusive avatars, themes, badges, dashboard perks, and Double XP boosters.',
+          canonicalPath: '/rewards',
           noindex: true,
         });
         break;
@@ -3326,6 +3337,7 @@ const App: React.FC = () => {
     { id: AppMode.TUTOR, label: "AI Tutor Sessions", icon: MessageCircle },
     { id: AppMode.NOTES, label: "Notes & Schedule", icon: Calendar },
     { id: AppMode.TIMER, label: "Study Timer", icon: Clock },
+    { id: AppMode.REWARDS, label: "Rewards Store", icon: ShoppingBagCoinIcon },
     { id: AppMode.SETTINGS, label: "Settings", icon: Settings },
   ];
 
@@ -4420,6 +4432,17 @@ const App: React.FC = () => {
               onOpenUpgrade={openPremiumModal}
               userUid={user ? user.uid : (userProfile?.uid || null)}
               onLoadItem={loadHistoryItem}
+              onNavigateMode={navigateToMode}
+            />
+          </div>
+        );
+
+      case AppMode.REWARDS:
+        return (
+          <div className="w-full min-w-0 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <RewardsStoreView
+              userProfile={userProfile}
+              onNavigateMode={navigateToMode}
             />
           </div>
         );
@@ -5224,7 +5247,13 @@ const App: React.FC = () => {
                   title="Account & Log Out"
                 >
                   <div className="w-7 h-7 rounded-full bg-primary-600 text-white flex items-center justify-center text-xs font-bold overflow-hidden flex-shrink-0">
-                    {userProfile.photoURL ? (
+                    {gamificationProfile?.equippedRewards?.avatar ? (
+                      <EquippedAvatarCrest
+                        equippedAvatarId={gamificationProfile.equippedRewards.avatar}
+                        variantId={gamificationProfile.selectedAvatarVariant}
+                        sizeClass="w-7 h-7"
+                      />
+                    ) : userProfile.photoURL ? (
                       <img
                         src={userProfile.photoURL}
                         alt="Profile"
@@ -5236,7 +5265,14 @@ const App: React.FC = () => {
                     )}
                   </div>
                   <div className="hidden md:flex flex-col text-left">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 max-w-[90px] truncate leading-tight">
+                    <span className={`text-xs font-bold max-w-[110px] truncate leading-tight inline-flex items-center gap-1 ${
+                      gamificationProfile?.equippedRewards?.name_effect === 'reward_name_effects'
+                        ? 'bg-gradient-to-r from-indigo-500 via-violet-500 to-amber-500 bg-clip-text text-transparent'
+                        : 'text-slate-800 dark:text-slate-100'
+                    }`}>
+                      {gamificationProfile?.equippedRewards?.avatar_accessory === 'reward_royal_crown' && (
+                        <Crown className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0" />
+                      )}
                       {userProfile.displayName || "Scholar"}
                     </span>
                     <span className="text-[10px] text-slate-400 max-w-[90px] truncate leading-tight">

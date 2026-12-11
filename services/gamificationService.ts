@@ -8,8 +8,10 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   Unsubscribe,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   auth,
@@ -34,6 +36,14 @@ import {
   StudentClassNumber,
   UnlockedAchievementRecord,
 } from '../shared/gamificationConfig';
+import {
+  EXCLUSIVE_AVATAR_VARIANTS,
+  getStoreRewardById,
+  isRewardCurrentlyAvailable,
+  RewardRedemptionRecord,
+  RewardSlot,
+  StudentInventoryItem,
+} from '../shared/rewardsCatalog';
 
 export interface ClientLearningEventInput {
   uid: string;
@@ -74,6 +84,23 @@ export interface ClientLearningEventResponse {
   completedMissions: MissionProgressItem[];
   transaction?: GamificationTransaction;
   profile: GamificationProfileState;
+  doubleXpApplied?: boolean;
+}
+
+export interface ClientRewardRedemptionResponse {
+  success: boolean;
+  duplicate?: boolean;
+  message: string;
+  profile: GamificationProfileState;
+  redemption?: RewardRedemptionRecord;
+  inventoryItem?: StudentInventoryItem;
+  transaction?: GamificationTransaction;
+  mysteryOutcome?: {
+    title: string;
+    detail: string;
+    bonusCoins?: number;
+    doubleXpHours?: number;
+  };
 }
 
 export interface SyncProfileResponse {
@@ -213,6 +240,8 @@ function extractUserDocGamificationFields(
   const hasAny =
     typeof userData.totalXP === 'number' ||
     typeof userData.availableCoins === 'number' ||
+    typeof userData.totalCoinsEarned === 'number' ||
+    typeof userData.totalCoinsRedeemed === 'number' ||
     (userData.completedAiTasks && typeof userData.completedAiTasks === 'object');
   if (!hasAny) return undefined;
   return {
@@ -221,11 +250,31 @@ function extractUserDocGamificationFields(
       typeof userData.availableCoins === 'number'
         ? Math.max(0, Math.floor(userData.availableCoins))
         : undefined,
+    totalCoinsEarned:
+      typeof userData.totalCoinsEarned === 'number'
+        ? Math.max(0, Math.floor(userData.totalCoinsEarned))
+        : undefined,
+    totalCoinsRedeemed:
+      typeof userData.totalCoinsRedeemed === 'number'
+        ? Math.max(0, Math.floor(userData.totalCoinsRedeemed))
+        : undefined,
     currentLevel:
       typeof userData.currentLevel === 'number'
         ? Math.max(1, Math.floor(userData.currentLevel))
         : undefined,
     currentRank: typeof userData.currentRank === 'string' ? userData.currentRank : undefined,
+    equippedRewards:
+      userData.equippedRewards && typeof userData.equippedRewards === 'object'
+        ? userData.equippedRewards
+        : undefined,
+    selectedAvatarVariant:
+      typeof userData.selectedAvatarVariant === 'string'
+        ? userData.selectedAvatarVariant
+        : undefined,
+    activeDoubleXpUntil:
+      typeof userData.activeDoubleXpUntil === 'number'
+        ? userData.activeDoubleXpUntil
+        : undefined,
     completedAiTasks:
       userData.completedAiTasks && typeof userData.completedAiTasks === 'object'
         ? userData.completedAiTasks
@@ -361,13 +410,21 @@ export async function saveGamificationStateToFirestore(
 
   try {
     const profileRef = doc(db, 'gamification', profile.uid);
+    const totalCoinsRedeemed = Math.max(0, Math.floor(profile.totalCoinsRedeemed || 0));
+    const availableCoins = Math.max(0, Math.floor(profile.availableCoins || 0));
+    const totalCoinsEarned = Math.max(
+      availableCoins + totalCoinsRedeemed,
+      Math.floor(profile.totalCoinsEarned || 0)
+    );
     const firestoreProfilePayload = {
       uid: profile.uid,
       displayName: profile.displayName,
       classNumber: profile.classNumber,
       board: profile.board,
       totalXP: Math.max(0, Math.floor(profile.totalXP || 0)),
-      availableCoins: Math.max(0, Math.floor(profile.availableCoins || 0)),
+      availableCoins,
+      totalCoinsEarned,
+      totalCoinsRedeemed,
       currentLevel: Math.max(1, Math.min(100, Math.floor(profile.currentLevel || 1))),
       currentRank: String(profile.currentRank || 'Beginner').slice(0, 40),
       currentStreak: Math.max(0, Math.floor(profile.currentStreak || 0)),
@@ -386,6 +443,11 @@ export async function saveGamificationStateToFirestore(
       ...(profile.isDemoAccount ? { isDemoAccount: true } : {}),
       equippedCosmetics: profile.equippedCosmetics || {},
       ownedCosmetics: profile.ownedCosmetics || [],
+      equippedRewards: profile.equippedRewards || {},
+      ...(profile.selectedAvatarVariant ? { selectedAvatarVariant: profile.selectedAvatarVariant } : {}),
+      inventory: (profile.inventory || []).slice(0, 100),
+      redemptions: (profile.redemptions || []).slice(0, 150),
+      activeDoubleXpUntil: Math.max(0, Math.floor(profile.activeDoubleXpUntil || 0)),
       achievements: profile.achievements || [],
       missions: profile.missions || [],
       completedAiTasks: profile.completedAiTasks || {},
@@ -396,16 +458,35 @@ export async function saveGamificationStateToFirestore(
 
     const primaryWrites = await Promise.allSettled([
       setDoc(profileRef, firestoreProfilePayload, { merge: true }),
-      // Mirror summary XP/Coins/completedAiTasks on users/{uid} in parallel so cross-device views always receive updates
+      // Mirror summary XP/Coins/Rewards on users/{uid} so cross-device views always receive updates
       setDoc(
         doc(db, 'users', profile.uid),
         {
           totalXP: firestoreProfilePayload.totalXP,
           availableCoins: firestoreProfilePayload.availableCoins,
+          totalCoinsEarned: firestoreProfilePayload.totalCoinsEarned,
+          totalCoinsRedeemed: firestoreProfilePayload.totalCoinsRedeemed,
           currentLevel: firestoreProfilePayload.currentLevel,
           currentRank: firestoreProfilePayload.currentRank,
+          equippedRewards: firestoreProfilePayload.equippedRewards,
+          ...(firestoreProfilePayload.selectedAvatarVariant
+            ? { selectedAvatarVariant: firestoreProfilePayload.selectedAvatarVariant }
+            : {}),
+          activeDoubleXpUntil: firestoreProfilePayload.activeDoubleXpUntil,
           completedAiTasks: firestoreProfilePayload.completedAiTasks,
           gamificationUpdatedAt: firestoreProfilePayload.updatedAt,
+        },
+        { merge: true }
+      ),
+      // Mirror structured wallet document in users/{uid}/wallet/main
+      setDoc(
+        doc(db, 'users', profile.uid, 'wallet', 'main'),
+        {
+          uid: profile.uid,
+          balance: firestoreProfilePayload.availableCoins,
+          totalCoinsEarned: firestoreProfilePayload.totalCoinsEarned,
+          totalCoinsRedeemed: firestoreProfilePayload.totalCoinsRedeemed,
+          updatedAt: firestoreProfilePayload.updatedAt,
         },
         { merge: true }
       ),
@@ -424,8 +505,16 @@ export async function saveGamificationStateToFirestore(
 
     if (transaction) {
       const txRef = doc(collection(db, 'gamification', profile.uid, 'transactions'), transaction.id);
+      const userCoinTxRef = doc(
+        collection(db, 'users', profile.uid, 'coinTransactions'),
+        transaction.id
+      );
       secondaryWrites.push(
         setDoc(txRef, {
+          ...transaction,
+          uid: profile.uid,
+        }).catch(() => {}),
+        setDoc(userCoinTxRef, {
           ...transaction,
           uid: profile.uid,
         }).catch(() => {})
@@ -540,11 +629,64 @@ function pickHigherSnapshot(
       }
     }
   }
+
+  // Reconcile coins using monotonic earned & redeemed counters so coin redemptions NEVER revert!
+  const rRedeemed = Math.max(0, Math.floor(Number(remote.totalCoinsRedeemed || 0)));
+  const lRedeemed = Math.max(0, Math.floor(Number(local.totalCoinsRedeemed || 0)));
+  const rAvail = Math.max(0, Math.floor(Number(remote.availableCoins || 0)));
+  const lAvail = Math.max(0, Math.floor(Number(local.availableCoins || 0)));
+  const rEarned = Math.max(Math.floor(Number(remote.totalCoinsEarned || 0)), rAvail + rRedeemed);
+  const lEarned = Math.max(Math.floor(Number(local.totalCoinsEarned || 0)), lAvail + lRedeemed);
+  const totalCoinsEarned = Math.max(rEarned, lEarned);
+  const totalCoinsRedeemed = Math.max(rRedeemed, lRedeemed);
+  const availableCoins = Math.max(0, totalCoinsEarned - totalCoinsRedeemed);
+
+  // Merge inventory & redemptions safely
+  const invMap = new Map<string, StudentInventoryItem>();
+  [...(local.inventory || []), ...(remote.inventory || [])].forEach((item) => {
+    if (!item?.id) return;
+    const prev = invMap.get(item.id);
+    if (!prev) {
+      invMap.set(item.id, item);
+    } else {
+      const newer = (item.acquiredAt || 0) >= (prev.acquiredAt || 0) ? item : prev;
+      invMap.set(item.id, {
+        ...prev,
+        ...newer,
+        usesRemaining:
+          typeof item.usesRemaining === 'number' && typeof prev.usesRemaining === 'number'
+            ? Math.min(item.usesRemaining, prev.usesRemaining)
+            : newer.usesRemaining,
+      });
+    }
+  });
+
+  const redMap = new Map<string, RewardRedemptionRecord>();
+  [...(local.redemptions || []), ...(remote.redemptions || [])].forEach((rec) => {
+    if (rec?.id) redMap.set(rec.id, rec);
+  });
+
+  const remoteIsNewer = Number(remote.updatedAt || 0) >= Number(local.updatedAt || 0);
+  const equippedRewards = remoteIsNewer
+    ? { ...(local.equippedRewards || {}), ...(remote.equippedRewards || {}) }
+    : { ...(remote.equippedRewards || {}), ...(local.equippedRewards || {}) };
+
   return {
     ...local,
     ...remote,
     totalXP: Math.max(Number(remote.totalXP || 0), Number(local.totalXP || 0)),
-    availableCoins: Math.max(Number(remote.availableCoins || 0), Number(local.availableCoins || 0)),
+    availableCoins,
+    totalCoinsEarned,
+    totalCoinsRedeemed,
+    activeDoubleXpUntil: Math.max(
+      Number(remote.activeDoubleXpUntil || 0),
+      Number(local.activeDoubleXpUntil || 0)
+    ),
+    inventory: Array.from(invMap.values()),
+    redemptions: Array.from(redMap.values())
+      .sort((a, b) => b.redeemedAt - a.redeemedAt)
+      .slice(0, 150),
+    equippedRewards,
     completedAiTasks: mergedAi,
   };
 }
@@ -644,6 +786,381 @@ export async function equipCosmeticItem(
 
   if (response.profile) {
     await saveGamificationStateToFirestore(response.profile);
+  }
+  return response;
+}
+
+/**
+ * Mirrors an atomic Rewards Store redemption into all requested Firestore subcollections:
+ * - users/{uid}/wallet/main
+ * - users/{uid}/coinTransactions/{txId}
+ * - users/{uid}/inventory/{itemId}
+ * - users/{uid}/redemptions/{redemptionId}
+ * - gamification/{uid} & gamification/{uid}/transactions/{txId}
+ */
+async function mirrorStoreRedemptionToFirestore(
+  uid: string,
+  profile: GamificationProfileState,
+  redemption?: RewardRedemptionRecord,
+  inventoryItem?: StudentInventoryItem,
+  transaction?: GamificationTransaction
+): Promise<void> {
+  await saveGamificationStateToFirestore(profile, transaction);
+  if (!db || !canSyncWithFirestore(uid)) return;
+  try {
+    const batch = writeBatch(db);
+    if (inventoryItem) {
+      batch.set(
+        doc(db, 'users', uid, 'inventory', inventoryItem.id),
+        { ...inventoryItem, uid },
+        { merge: true }
+      );
+      batch.set(
+        doc(db, 'gamification', uid, 'inventory', inventoryItem.id),
+        {
+          uid,
+          itemId: inventoryItem.rewardId,
+          name: inventoryItem.name,
+          status: inventoryItem.status,
+          unlockedAt: inventoryItem.acquiredAt,
+        },
+        { merge: true }
+      );
+    }
+    if (redemption) {
+      batch.set(
+        doc(db, 'users', uid, 'redemptions', redemption.id),
+        { ...redemption, uid },
+        { merge: true }
+      );
+      batch.set(
+        doc(db, 'gamification', uid, 'redemptions', redemption.id),
+        { ...redemption, uid },
+        { merge: true }
+      );
+    }
+    await batch.commit();
+  } catch {
+    // Primary profile & wallet already synced by saveGamificationStateToFirestore
+  }
+}
+
+export async function readFirestoreRewardRedemptions(
+  uid: string,
+  maxItems = 60
+): Promise<RewardRedemptionRecord[]> {
+  if (!db || !canSyncWithFirestore(uid)) return [];
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'redemptions'),
+      orderBy('redeemedAt', 'desc'),
+      limit(maxItems)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as RewardRedemptionRecord)
+      .filter((r) => Boolean(r && r.id));
+  } catch {
+    return [];
+  }
+}
+
+export async function redeemStoreRewardItem(
+  uid: string,
+  rewardId: string,
+  idempotencyKey: string,
+  localProfile?: Partial<GamificationProfileState>
+): Promise<ClientRewardRedemptionResponse> {
+  const remoteSnapshot = await readFirestoreGamificationSnapshot(uid);
+  const existingSnapshot = pickHigherSnapshot(remoteSnapshot, localProfile);
+
+  try {
+    const response = await apiJsonRequest<ClientRewardRedemptionResponse>(
+      '/api/gamification/rewards/redeem',
+      {
+        method: 'POST',
+        targetUid: uid,
+        body: {
+          uid,
+          rewardId,
+          idempotencyKey,
+          existingSnapshot,
+        },
+      }
+    );
+
+    if (response.profile) {
+      await mirrorStoreRedemptionToFirestore(
+        uid,
+        response.profile,
+        response.redemption,
+        response.inventoryItem,
+        response.transaction
+      );
+    }
+    return response;
+  } catch (err: any) {
+    // Only fall back to Firestore atomic transaction if network/server is transiently restarting
+    const msg = String(err?.message || '');
+    const isNetworkOrRestart =
+      msg.toLowerCase().includes('restarting') ||
+      msg.toLowerCase().includes('fetch') ||
+      msg.toLowerCase().includes('temporarily unavailable');
+
+    if (!isNetworkOrRestart || !db || !canSyncWithFirestore(uid)) {
+      throw err;
+    }
+
+    const reward = getStoreRewardById(rewardId);
+    if (!reward) throw new Error('Selected reward does not exist.');
+    const now = Date.now();
+    if (!isRewardCurrentlyAvailable(reward, now)) {
+      throw new Error(`${reward.name} is no longer available.`);
+    }
+
+    const gamifRef = doc(db, 'gamification', uid);
+    const result = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(gamifRef);
+      const base = (snap.exists()
+        ? snap.data()
+        : existingSnapshot || {}) as GamificationProfileState;
+
+      const curInventory: StudentInventoryItem[] = Array.isArray(base.inventory) ? [...base.inventory] : [];
+      const curRedemptions: RewardRedemptionRecord[] = Array.isArray(base.redemptions) ? [...base.redemptions] : [];
+
+      if (curRedemptions.some((r) => r.idempotencyKey === idempotencyKey)) {
+        return {
+          success: true,
+          duplicate: true,
+          message: `${reward.name} was already redeemed.`,
+          profile: base,
+        } as ClientRewardRedemptionResponse;
+      }
+
+      if (reward.kind === 'permanent' && curInventory.some((it) => it.rewardId === reward.id)) {
+        throw new Error(`You already own ${reward.name}. Visit My Inventory to equip it!`);
+      }
+
+      const currentCoins = Math.max(0, Math.floor(Number(base.availableCoins || 0)));
+      if (currentCoins < reward.costCoins) {
+        const shortage = reward.costCoins - currentCoins;
+        throw new Error(
+          `You need ${shortage} more SJ Coins to redeem ${reward.name}. Complete quizzes and study missions to earn more!`
+        );
+      }
+
+      const nextRedeemed = Math.max(0, Math.floor(Number(base.totalCoinsRedeemed || 0))) + reward.costCoins;
+      let nextAvailable = currentCoins - reward.costCoins;
+      let nextEarned = Math.max(currentCoins + Math.max(0, Math.floor(Number(base.totalCoinsRedeemed || 0))), Math.floor(Number(base.totalCoinsEarned || 0)));
+      const nextDoubleXpUntil = Number(base.activeDoubleXpUntil || 0);
+      let mysteryOutcome: ClientRewardRedemptionResponse['mysteryOutcome'] | undefined;
+      let activationStatus: RewardRedemptionRecord['activationStatus'] = 'ready';
+      let invItem: StudentInventoryItem;
+
+      if (reward.slot === 'mystery_box') {
+        const bonusCoins = 250;
+        nextAvailable += bonusCoins;
+        nextEarned += bonusCoins;
+        mysteryOutcome = {
+          title: 'Golden Coin Vault!',
+          detail: `Your Mystery Box revealed +${bonusCoins} bonus SJ Coins!`,
+          bonusCoins,
+        };
+        invItem = {
+          id: `inv_${reward.id}_${now}`,
+          rewardId: reward.id,
+          name: reward.name,
+          category: reward.category,
+          slot: reward.slot,
+          kind: 'consumable',
+          acquiredAt: now,
+          status: 'used',
+          usesRemaining: 0,
+          totalUses: 1,
+          activatedAt: now,
+          lastRewardOutcome: `${mysteryOutcome.title} — ${mysteryOutcome.detail}`,
+        };
+        curInventory.unshift(invItem);
+        activationStatus = 'used';
+      } else if (reward.kind === 'consumable') {
+        const existingIdx = curInventory.findIndex((it) => it.rewardId === reward.id);
+        if (existingIdx >= 0) {
+          const existing = { ...curInventory[existingIdx] };
+          existing.usesRemaining = (existing.usesRemaining || 0) + (reward.usesPerRedemption || 1);
+          existing.totalUses = (existing.totalUses || 0) + (reward.usesPerRedemption || 1);
+          existing.status = 'owned';
+          curInventory[existingIdx] = existing;
+          invItem = existing;
+        } else {
+          invItem = {
+            id: `inv_${reward.id}`,
+            rewardId: reward.id,
+            name: reward.name,
+            category: reward.category,
+            slot: reward.slot,
+            kind: 'consumable',
+            acquiredAt: now,
+            status: 'owned',
+            usesRemaining: reward.usesPerRedemption || 1,
+            totalUses: reward.usesPerRedemption || 1,
+          };
+          curInventory.unshift(invItem);
+        }
+      } else {
+        invItem = {
+          id: `inv_${reward.id}`,
+          rewardId: reward.id,
+          name: reward.name,
+          category: reward.category,
+          slot: reward.slot,
+          kind: 'permanent',
+          acquiredAt: now,
+          status: 'owned',
+          ...(reward.id === 'reward_exclusive_avatars'
+            ? { selectedVariant: EXCLUSIVE_AVATAR_VARIANTS[0].id }
+            : {}),
+        };
+        curInventory.unshift(invItem);
+      }
+
+      const redemption: RewardRedemptionRecord = {
+        id: `red_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        idempotencyKey,
+        uid,
+        rewardId: reward.id,
+        rewardName: reward.name,
+        category: reward.category,
+        slot: reward.slot,
+        kind: reward.kind,
+        coinsSpent: reward.costCoins,
+        redeemedAt: now,
+        transactionStatus: 'completed',
+        activationStatus,
+        inventoryItemId: invItem.id,
+        outcomeSummary: mysteryOutcome ? `${mysteryOutcome.title}: ${mysteryOutcome.detail}` : undefined,
+      };
+      curRedemptions.unshift(redemption);
+
+      const coinTx: GamificationTransaction = {
+        id: `rew_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        idempotencyKey,
+        uid,
+        activityType: 'reward_redemption',
+        title: `Redeemed: ${reward.name}`,
+        xpDelta: 0,
+        coinsDelta: -reward.costCoins,
+        createdAt: now,
+        verified: true,
+      };
+
+      const nextProfile: GamificationProfileState = {
+        ...base,
+        uid,
+        availableCoins: nextAvailable,
+        totalCoinsEarned: nextEarned,
+        totalCoinsRedeemed: nextRedeemed,
+        activeDoubleXpUntil: nextDoubleXpUntil,
+        inventory: curInventory.slice(0, 100),
+        redemptions: curRedemptions.slice(0, 150),
+        updatedAt: now,
+      };
+
+      tx.set(gamifRef, nextProfile, { merge: true });
+      tx.set(
+        doc(db, 'users', uid, 'wallet', 'main'),
+        {
+          uid,
+          balance: nextAvailable,
+          totalCoinsEarned: nextEarned,
+          totalCoinsRedeemed: nextRedeemed,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+      tx.set(doc(db, 'users', uid, 'inventory', invItem.id), { ...invItem, uid }, { merge: true });
+      tx.set(doc(db, 'users', uid, 'redemptions', redemption.id), { ...redemption, uid }, { merge: true });
+      tx.set(doc(db, 'users', uid, 'coinTransactions', coinTx.id), { ...coinTx, uid }, { merge: true });
+
+      return {
+        success: true,
+        message: `Successfully redeemed ${reward.name}!`,
+        profile: nextProfile,
+        redemption,
+        inventoryItem: invItem,
+        transaction: coinTx,
+        mysteryOutcome,
+      } as ClientRewardRedemptionResponse;
+    });
+
+    if (result.profile) {
+      await saveGamificationStateToFirestore(result.profile, result.transaction);
+    }
+    return result;
+  }
+}
+
+export async function equipStoreRewardItem(
+  uid: string,
+  slot: RewardSlot,
+  rewardId: string | null,
+  avatarVariant?: string,
+  localProfile?: Partial<GamificationProfileState>
+): Promise<{ success: boolean; profile: GamificationProfileState }> {
+  const response = await apiJsonRequest<{
+    success: boolean;
+    profile: GamificationProfileState;
+  }>('/api/gamification/rewards/equip', {
+    method: 'POST',
+    targetUid: uid,
+    body: {
+      uid,
+      slot,
+      rewardId,
+      avatarVariant,
+      existingSnapshot: localProfile,
+    },
+  });
+
+  if (response.profile) {
+    await saveGamificationStateToFirestore(response.profile);
+  }
+  return response;
+}
+
+export async function activateConsumableRewardItem(
+  uid: string,
+  inventoryItemId: string,
+  localProfile?: Partial<GamificationProfileState>
+): Promise<{ success: boolean; message: string; profile: GamificationProfileState; expiresAt?: number }> {
+  const response = await apiJsonRequest<{
+    success: boolean;
+    message: string;
+    profile: GamificationProfileState;
+    expiresAt?: number;
+  }>('/api/gamification/rewards/activate', {
+    method: 'POST',
+    targetUid: uid,
+    body: {
+      uid,
+      inventoryItemId,
+      existingSnapshot: localProfile,
+    },
+  });
+
+  if (response.profile) {
+    await saveGamificationStateToFirestore(response.profile);
+    if (db && canSyncWithFirestore(uid)) {
+      const updatedItem = response.profile.inventory?.find(
+        (it) => it.id === inventoryItemId || it.rewardId === inventoryItemId
+      );
+      if (updatedItem) {
+        setDoc(
+          doc(db, 'users', uid, 'inventory', updatedItem.id),
+          { ...updatedItem, uid },
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
   }
   return response;
 }

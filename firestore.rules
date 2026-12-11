@@ -58,6 +58,64 @@ service cloud.firestore {
         allow read, write: if (isOwner(userId) || !isSignedIn()) && isValidId(userId);
       }
 
+      match /wallet/{walletId} {
+        allow read: if canAccessOwnGamification(userId);
+        allow create, update: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(walletId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.balance is int &&
+          request.resource.data.balance >= 0 &&
+          request.resource.data.updatedAt is int
+        );
+        allow delete: if isAdmin();
+      }
+
+      match /coinTransactions/{txId} {
+        allow read: if canAccessOwnGamification(userId);
+        allow create: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(txId) &&
+          isValidTransactionCreate(userId)
+        );
+        allow update, delete: if isAdmin();
+      }
+
+      match /inventory/{itemId} {
+        allow read: if canAccessOwnGamification(userId);
+        allow create, update: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(itemId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.rewardId is string &&
+          request.resource.data.acquiredAt is int
+        );
+        allow delete: if isAdmin();
+      }
+
+      match /redemptions/{redemptionId} {
+        allow read: if canAccessOwnGamification(userId);
+        allow create: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(redemptionId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.rewardId is string &&
+          request.resource.data.coinsSpent is int &&
+          request.resource.data.coinsSpent > 0 &&
+          request.resource.data.coinsSpent <= 5000 &&
+          request.resource.data.redeemedAt is int
+        );
+        allow update: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(redemptionId) &&
+          resource.data.uid == userId &&
+          request.resource.data.uid == userId &&
+          request.resource.data.coinsSpent == resource.data.coinsSpent &&
+          request.resource.data.rewardId == resource.data.rewardId
+        );
+        allow delete: if isAdmin();
+      }
+
       match /{subcollection=**} {
         allow read, write: if (isOwner(userId) || isAdmin() || !isSignedIn());
       }
@@ -199,8 +257,8 @@ service cloud.firestore {
              data.xpDelta >= 0 &&
              data.xpDelta <= 500 &&
              data.coinsDelta is int &&
-             data.coinsDelta >= -1000 &&
-             data.coinsDelta <= 250 &&
+             data.coinsDelta >= -5000 &&
+             data.coinsDelta <= 1000 &&
              data.createdAt is int &&
              data.verified == true;
     }
@@ -268,7 +326,7 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
-      // Cosmetic Inventory
+      // Cosmetic & Store Inventory
       match /inventory/{itemId} {
         allow read: if canAccessOwnGamification(userId);
         allow create, update: if isAdmin() || (
@@ -277,6 +335,21 @@ service cloud.firestore {
           request.resource.data.uid == userId &&
           request.resource.data.itemId is string &&
           request.resource.data.unlockedAt is int
+        );
+        allow delete: if isAdmin();
+      }
+
+      // Rewards Store Redemptions History
+      match /redemptions/{redemptionId} {
+        allow read: if canAccessOwnGamification(userId);
+        allow create, update: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(redemptionId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.rewardId is string &&
+          request.resource.data.coinsSpent is int &&
+          request.resource.data.coinsSpent > 0 &&
+          request.resource.data.redeemedAt is int
         );
         allow delete: if isAdmin();
       }

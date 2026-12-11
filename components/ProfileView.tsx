@@ -43,6 +43,9 @@ import { StreakBadgePill } from './StreakTierBadge';
 import { useGamification } from './GamificationContext';
 import { ProfileGamificationTabs } from './ProfileGamificationTabs';
 import { COSMETIC_CATALOG } from '../shared/gamificationConfig';
+import { getStoreRewardById } from '../shared/rewardsCatalog';
+import { EquippedAvatarCrest } from './RewardArtwork';
+import { AppMode } from '../types';
 
 interface ProfileViewProps {
   profile: UserProfile;
@@ -52,6 +55,7 @@ interface ProfileViewProps {
   onOpenUpgrade?: () => void;
   userUid?: string | null;
   onLoadItem?: (item: HistoryItem) => void;
+  onNavigateMode?: (mode: AppMode) => void;
 }
 
 const STATE_DISTRICT_MAPPING: Record<string, string[]> = {
@@ -180,7 +184,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   isOnboarding = false, 
   onOpenUpgrade,
   userUid,
-  onLoadItem
+  onLoadItem,
+  onNavigateMode
 }) => {
   const [isEditing, setIsEditing] = useState(isOnboarding);
   const [formData, setFormData] = useState<UserProfile>(profile);
@@ -191,15 +196,36 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   const [savedItemsCount, setSavedItemsCount] = useState<number>(0);
   const { profile: gamificationProfile, levelInfo } = useGamification();
 
+  const equippedRewards = gamificationProfile?.equippedRewards || {};
   const equippedTheme = COSMETIC_CATALOG.find(
     (c) => c.id === gamificationProfile?.equippedCosmetics?.profile_theme
   );
+  const storeThemeGradient =
+    equippedRewards.profile_theme === 'reward_festival_special_theme'
+      ? 'from-amber-500 via-rose-600 to-indigo-800'
+      : equippedRewards.profile_theme === 'reward_premium_themes'
+      ? 'from-slate-900 via-indigo-700 to-blue-600'
+      : equippedTheme?.previewClass || null;
+
   const equippedFrame = COSMETIC_CATALOG.find(
     (c) => c.id === gamificationProfile?.equippedCosmetics?.profile_frame
   );
+  const storeFrameClass =
+    equippedRewards.profile_frame === 'reward_profile_frames'
+      ? 'from-blue-500 via-indigo-500 to-amber-400 ring-2 ring-amber-400/70'
+      : equippedFrame?.previewClass || null;
+
   const equippedAccessory = COSMETIC_CATALOG.find(
     (c) => c.id === gamificationProfile?.equippedCosmetics?.avatar_accessory
   );
+  const hasRoyalCrown = equippedRewards.avatar_accessory === 'reward_royal_crown';
+  const hasNameEffect = equippedRewards.name_effect === 'reward_name_effects';
+  const equippedTitleMeta = equippedRewards.title
+    ? getStoreRewardById(equippedRewards.title)
+    : undefined;
+  const equippedBadgeMeta = equippedRewards.badge
+    ? getStoreRewardById(equippedRewards.badge)
+    : undefined;
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -428,14 +454,28 @@ const ProfileView: React.FC<ProfileViewProps> = ({
         
         {/* Left Column: Identity Card */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-6 flex flex-col items-center text-center lg:sticky lg:top-24 overflow-hidden relative">
-           {equippedTheme && (
-             <div className={`absolute top-0 inset-x-0 h-2 bg-gradient-to-r ${equippedTheme.previewClass} pointer-events-none`} />
+           {storeThemeGradient && (
+             <div className={`absolute top-0 inset-x-0 h-2.5 bg-gradient-to-r ${storeThemeGradient} pointer-events-none`} />
            )}
            <div className="relative group mb-4 mt-1">
+              {hasRoyalCrown && (
+                <div
+                  className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 w-8 h-8 rounded-full bg-gradient-to-br from-amber-400 to-yellow-600 text-white shadow-md flex items-center justify-center border-2 border-white dark:border-slate-900"
+                  title="Royal Crown Equipped"
+                >
+                  <Crown className="w-4 h-4 fill-current" />
+                </div>
+              )}
               <div className={`w-32 h-32 rounded-full shadow-md bg-white flex items-center justify-center overflow-hidden relative ${
-                equippedFrame ? `p-1 bg-gradient-to-tr ${equippedFrame.previewClass}` : 'border-4 border-primary-50'
+                storeFrameClass ? `p-1 bg-gradient-to-tr ${storeFrameClass}` : 'border-4 border-primary-50'
               }`}>
-                {formData.photoURL ? (
+                {equippedRewards.avatar ? (
+                  <EquippedAvatarCrest
+                    equippedAvatarId={equippedRewards.avatar}
+                    variantId={gamificationProfile?.selectedAvatarVariant}
+                    sizeClass="w-full h-full"
+                  />
+                ) : formData.photoURL ? (
                   <img src={formData.photoURL} alt="Profile" className="w-full h-full object-cover rounded-full" />
                 ) : (
                   <User className="w-12 h-12 text-slate-300" />
@@ -490,7 +530,19 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               />
             </div>
             
-            <h2 className="text-xl font-bold text-slate-800 dark:text-white">{formData.displayName || 'Scholar'}</h2>
+            <h2 className={`text-xl font-bold ${
+              hasNameEffect
+                ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-amber-500 bg-clip-text text-transparent'
+                : 'text-slate-800 dark:text-white'
+            }`}>
+              {formData.displayName || 'Scholar'}
+            </h2>
+            {equippedTitleMeta?.titleBadgeText && (
+              <div className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
+                <Crown className="w-3 h-3" />
+                <span>{equippedTitleMeta.titleBadgeText}</span>
+              </div>
+            )}
             {(formData.isDemoAccount || formData.accountType === 'official_demo') && (
               <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -501,6 +553,11 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold font-mono bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
                 Lv.{levelInfo.level} • {levelInfo.rank}
               </span>
+              {equippedBadgeMeta?.badgeDisplayLabel && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                  {equippedBadgeMeta.badgeDisplayLabel}
+                </span>
+              )}
               {equippedAccessory && (
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-white bg-gradient-to-r ${equippedAccessory.previewClass}`}>
                   {equippedAccessory.name}
@@ -661,17 +718,29 @@ const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             {!isOnboarding && !isEditing && (
-              <button
-                onClick={() => {
-                  setActiveTab('saved');
-                  const el = document.getElementById('profile-saved-items');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="w-full mt-2.5 py-2 px-3 bg-slate-50 hover:bg-primary-50 text-slate-700 hover:text-primary-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-primary-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-primary-500" />
-                Browse Saved Items ({savedItemsCount})
-              </button>
+              <div className="w-full mt-2.5 space-y-2">
+                {onNavigateMode && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateMode(AppMode.REWARDS)}
+                    className="w-full py-2.5 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/50 dark:text-indigo-300 rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-800 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Open SJ Rewards Store</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setActiveTab('saved');
+                    const el = document.getElementById('profile-saved-items');
+                    el?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="w-full py-2 px-3 bg-slate-50 hover:bg-primary-50 text-slate-700 hover:text-primary-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-primary-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-primary-500" />
+                  Browse Saved Items ({savedItemsCount})
+                </button>
+              </div>
             )}
         </div>
 

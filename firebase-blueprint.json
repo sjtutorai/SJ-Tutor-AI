@@ -25,6 +25,8 @@
         "board": { "type": "string" },
         "totalXP": { "type": "integer" },
         "availableCoins": { "type": "integer" },
+        "totalCoinsEarned": { "type": "integer" },
+        "totalCoinsRedeemed": { "type": "integer" },
         "currentLevel": { "type": "integer" },
         "currentRank": { "type": "string" },
         "currentStreak": { "type": "integer" },
@@ -36,6 +38,8 @@
         "totalTutorSessions": { "type": "integer" },
         "totalRevisionsCompleted": { "type": "integer" },
         "leaderboardOptOut": { "type": "boolean" },
+        "equippedRewards": { "type": "object" },
+        "activeDoubleXpUntil": { "type": "integer" },
         "completedAiTasks": { "type": "object" },
         "updatedAt": { "type": "integer" }
       },
@@ -90,15 +94,50 @@
     },
     "InventoryItem": {
       "title": "InventoryItem",
-      "description": "Cosmetic customization unlocked with virtual coins.",
+      "description": "Permanent or consumable reward unlocked in SJ Rewards Store.",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
-        "itemId": { "type": "string" },
-        "costCoins": { "type": "integer" },
-        "unlockedAt": { "type": "integer" }
+        "id": { "type": "string" },
+        "rewardId": { "type": "string" },
+        "name": { "type": "string" },
+        "slot": { "type": "string" },
+        "kind": { "type": "string" },
+        "status": { "type": "string" },
+        "usesRemaining": { "type": "integer" },
+        "acquiredAt": { "type": "integer" }
       },
-      "required": ["uid", "itemId", "unlockedAt"]
+      "required": ["uid", "rewardId", "acquiredAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Student SJ Coin wallet ledger summary synced with gamification profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "balance": { "type": "integer" },
+        "totalCoinsEarned": { "type": "integer" },
+        "totalCoinsRedeemed": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["uid", "balance", "updatedAt"]
+    },
+    "RewardRedemption": {
+      "title": "RewardRedemption",
+      "description": "Verified redemption transaction created when a student spends SJ Coins in the Rewards Store.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "uid": { "type": "string" },
+        "rewardId": { "type": "string" },
+        "rewardName": { "type": "string" },
+        "coinsSpent": { "type": "integer" },
+        "redeemedAt": { "type": "integer" },
+        "transactionStatus": { "type": "string" },
+        "activationStatus": { "type": "string" }
+      },
+      "required": ["id", "uid", "rewardId", "coinsSpent", "redeemedAt"]
     },
     "LeaderboardEntry": {
       "title": "LeaderboardEntry",
@@ -159,6 +198,22 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
       "description": "Existing SJ Tutor AI user profile documents and subcollections."
+    },
+    "/users/{userId}/wallet/{walletId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Student SJ Coin wallet balance, earned total, and redeemed total."
+    },
+    "/users/{userId}/coinTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/GamificationTransaction" },
+      "description": "Immutable SJ Coin credit and redemption ledger per student."
+    },
+    "/users/{userId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Student owned permanent cosmetics and consumable rewards."
+    },
+    "/users/{userId}/redemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/RewardRedemption" },
+      "description": "Rewards Store redemption history records per student."
     },
     "/gamification/{userId}": {
       "schema": { "$ref": "#/entities/GamificationProfile" },

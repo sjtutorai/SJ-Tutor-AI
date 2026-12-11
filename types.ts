@@ -18,6 +18,7 @@ export enum AppMode {
   SHARED_CONTENT = 'SHARED_CONTENT',
   GROUPS = 'GROUPS',
   GROUP_INVITE = 'GROUP_INVITE',
+  REWARDS = 'REWARDS',
 }
 
 export type DifficultyLevel = 'Easy' | 'Medium' | 'Hard';
