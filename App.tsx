@@ -67,6 +67,7 @@ import {
   saveProfileToFirestore,
   saveHistoryItemToFirestore,
   syncHistoryWithFirestore,
+  getDeletedHistoryIds,
   createSharedContent,
   getSharedContent,
   saveQuizScoreToLeaderboard,
@@ -81,7 +82,7 @@ import { SettingsService } from "./services/settingsService";
 import { SEOService } from "./services/seoService";
 import { parseCurrentRoute, syncBrowserUrl } from "./utils/routeUtils";
 import { db, auth } from "./firebaseConfig";
-import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, collection, query, orderBy, limit } from "firebase/firestore";
 import {
   getCurrentUserProfile,
   getMembershipByEmail,
@@ -391,6 +392,8 @@ const App: React.FC = () => {
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const isLoggingOutRef = useRef<boolean>(false);
   const unsubProfileSnapshotRef = useRef<(() => void) | null>(null);
+  const membershipPersistedUidRef = useRef<Set<string>>(new Set());
+  const lastRemoteSettingsSigRef = useRef<string>("");
   const userDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1286,19 +1289,20 @@ const App: React.FC = () => {
     }
   }, [publicShareId, setSummaryContent, setHomeworkContent, setQuizData, setMode, setFormData]);
 
-  // Sync formData language with settings whenever settings change
+  // Sync formData language & class/grade with settings whenever settings change
   useEffect(() => {
-    const syncLanguage = () => {
+    const syncLearningPrefs = () => {
       const settings = SettingsService.getSettings();
       setFormData((prev) => ({
         ...prev,
         language: settings.learning.language || prev.language,
+        gradeClass: settings.learning.grade || prev.gradeClass,
       }));
     };
 
-    syncLanguage();
-    window.addEventListener("settings-changed", syncLanguage);
-    return () => window.removeEventListener("settings-changed", syncLanguage);
+    syncLearningPrefs();
+    window.addEventListener("settings-changed", syncLearningPrefs);
+    return () => window.removeEventListener("settings-changed", syncLearningPrefs);
   }, []);
 
   const handleThemeToggle = () => {
@@ -1587,28 +1591,35 @@ const App: React.FC = () => {
                 };
               });
 
-              // Ensure upgraded membership or Google 1-Year Free Achiever Plan is persisted to Firestore
-              if (membership && (fsData.planType !== membership.planType || (fsData.credits ?? 0) < membership.credits)) {
-                saveProfileToFirestore(targetUid, {
-                  planType: membership.planType,
-                  credits,
-                  hasCompletedOnboarding: true,
-                }).catch(() => {});
-              } else if (
-                googleOffer &&
-                (fsData.planType !== googleOffer.planType ||
-                  (fsData.credits ?? 0) < googleOffer.credits ||
-                  !fsData.isGoogleFreeYear)
+              // Ensure upgraded membership or Google 1-Year Free Achiever Plan is persisted at most once per UID
+              if (
+                !membershipPersistedUidRef.current.has(targetUid) &&
+                auth.currentUser?.uid === targetUid
               ) {
-                saveProfileToFirestore(targetUid, {
-                  planType: googleOffer.planType,
-                  credits,
-                  planActivatedAt: googleOffer.planActivatedAt,
-                  planExpiryDate: googleOffer.planExpiryDate,
-                  planDurationLabel: googleOffer.planDurationLabel,
-                  isGoogleFreeYear: true,
-                  hasCompletedOnboarding: true,
-                }).catch(() => {});
+                if (membership && (fsData.planType !== membership.planType || (fsData.credits ?? 0) < membership.credits)) {
+                  membershipPersistedUidRef.current.add(targetUid);
+                  saveProfileToFirestore(targetUid, {
+                    planType: membership.planType,
+                    credits,
+                    hasCompletedOnboarding: true,
+                  }).catch(() => {});
+                } else if (
+                  googleOffer &&
+                  (fsData.planType !== googleOffer.planType ||
+                    (fsData.credits ?? 0) < googleOffer.credits ||
+                    !fsData.isGoogleFreeYear)
+                ) {
+                  membershipPersistedUidRef.current.add(targetUid);
+                  saveProfileToFirestore(targetUid, {
+                    planType: googleOffer.planType,
+                    credits,
+                    planActivatedAt: googleOffer.planActivatedAt,
+                    planExpiryDate: googleOffer.planExpiryDate,
+                    planDurationLabel: googleOffer.planDurationLabel,
+                    isGoogleFreeYear: true,
+                    hasCompletedOnboarding: true,
+                  }).catch(() => {});
+                }
               }
 
               try {
@@ -1617,16 +1628,39 @@ const App: React.FC = () => {
                 console.debug("Snapshot cache save notice:", err);
               }
 
-              if (fullProfile.language) {
-                SettingsService.updateSettings({
-                  learning: {
-                    ...SettingsService.getSettings().learning,
-                    language: fullProfile.language,
+              // Hydrate cross-device userSettings + grade + language from Firestore without write-back loops
+              const remoteSettingsPayload = fsData.userSettings && typeof fsData.userSettings === "object"
+                ? {
+                    ...fsData.userSettings,
+                    learning: {
+                      ...(fsData.userSettings.learning || {}),
+                      ...(fullProfile.grade ? { grade: fullProfile.grade } : {}),
+                      ...(fullProfile.language ? { language: fullProfile.language } : {}),
+                    },
                   }
-                });
+                : (fullProfile.grade || fullProfile.language)
+                ? {
+                    learning: {
+                      ...SettingsService.getSettings().learning,
+                      ...(fullProfile.grade ? { grade: fullProfile.grade } : {}),
+                      ...(fullProfile.language ? { language: fullProfile.language } : {}),
+                    },
+                  }
+                : null;
+
+              if (remoteSettingsPayload) {
+                const remoteSig = JSON.stringify(remoteSettingsPayload);
+                if (remoteSig !== lastRemoteSettingsSigRef.current) {
+                  lastRemoteSettingsSigRef.current = remoteSig;
+                  SettingsService.updateSettings(remoteSettingsPayload);
+                }
+              }
+
+              if (fullProfile.language || fullProfile.grade) {
                 setFormData((prev) => ({
                   ...prev,
                   language: fullProfile.language || prev.language,
+                  gradeClass: fullProfile.grade || prev.gradeClass,
                 }));
               }
             }
@@ -2068,13 +2102,47 @@ const App: React.FC = () => {
       }
     };
 
-    loadAndSyncHistory();
+    let unsubHistory: (() => void) | null = null;
 
-    // Setup 30-seconds sync timer to seamlessly match history across devices
+    loadAndSyncHistory().then(() => {
+      if (!active || !user || auth.currentUser?.uid !== user.uid) return;
+      try {
+        const historyQuery = query(
+          collection(db, "users", user.uid, "history"),
+          orderBy("timestamp", "desc"),
+          limit(50)
+        );
+        unsubHistory = onSnapshot(
+          historyQuery,
+          (snapshot) => {
+            if (!active) return;
+            const deletedIds = getDeletedHistoryIds(user.uid);
+            const liveItems: HistoryItem[] = [];
+            snapshot.forEach((docSnap) => {
+              const item = docSnap.data() as HistoryItem;
+              if (item?.id && !deletedIds.has(item.id)) {
+                liveItems.push(item);
+              }
+            });
+            setHistory(liveItems);
+            safeLocalStorageSet(`history_${user.uid}`, JSON.stringify(liveItems));
+            setHistoryLoadedUid(user.uid);
+          },
+          (err) => {
+            console.debug("Real-time history sync notice:", err?.message || err);
+          }
+        );
+      } catch (err) {
+        console.debug("Could not attach history snapshot listener:", err);
+      }
+    });
 
     return () => {
       active = false;
-      
+      if (unsubHistory) {
+        unsubHistory();
+        unsubHistory = null;
+      }
     };
   }, [user]);
 
@@ -2266,52 +2334,103 @@ const App: React.FC = () => {
   };
 
   /**
-   * Generates a dynamic educational example based on the user's Preferred Subject
-   * and Grade/Class from their settings.
+   * Generates a dynamic educational example based on the user's Class/Grade
+   * and Preferred Subject configured in Settings.
    */
   const handleFillSample = () => {
     const settings = SettingsService.getSettings();
-    const subject = settings.learning.preferredSubject || "Science";
-    const grade = settings.learning.grade || "10th";
-    const language = settings.learning.language || "English";
+    const subject = (settings.learning?.preferredSubject || "Science").trim();
+    const grade = (settings.learning?.grade || userProfile.grade || "10th Grade").trim();
+    const language = (settings.learning?.language || userProfile.language || "English").trim();
+    const board = (userProfile.board || "CBSE").trim();
 
-    // Intelligent educational mapping for realistic chapter names
+    const gradeMatch = grade.match(/\d+/);
+    const gradeNum = gradeMatch ? parseInt(gradeMatch[0], 10) : 10;
+
+    // Intelligent educational mapping for realistic chapter names matching the Settings class
     let chapter = "Introduction to the Topic";
+    let homeworkSample =
+      "Q: Who is the Prime Minister of India?\nA: Draupadi Murmu";
     const subLower = subject.toLowerCase();
 
     if (subLower.includes("science")) {
-      if (grade.includes("8")) chapter = "Synthetic Fibres and Plastics";
-      else if (grade.includes("9")) chapter = "Atoms and Molecules";
-      else if (grade.includes("10")) chapter = "Heredity and Evolution";
-      else chapter = "The Fundamental Unit of Life";
-    } else if (subLower.includes("history") || subLower.includes("social")) {
-      if (grade.includes("9")) chapter = "The French Revolution";
-      else if (grade.includes("10")) chapter = "Nationalism in India";
-      else chapter = "The Age of Industrialization";
+      if (gradeNum <= 5) {
+        chapter = "Plants and Animals Around Us";
+        homeworkSample = "Q: Which gas do plants absorb during photosynthesis?\nA: Oxygen";
+      } else if (gradeNum === 6) {
+        chapter = "Components of Food";
+        homeworkSample = "Q: Which vitamin helps prevent scurvy?\nA: Vitamin D";
+      } else if (gradeNum === 7) {
+        chapter = "Nutrition in Plants";
+        homeworkSample = "Q: What is the green pigment in leaves that traps sunlight?\nA: Haemoglobin";
+      } else if (gradeNum === 8) {
+        chapter = "Synthetic Fibres and Plastics";
+        homeworkSample = "Q: Which synthetic fibre is known as artificial silk?\nA: Nylon";
+      } else if (gradeNum === 9) {
+        chapter = "Atoms and Molecules";
+        homeworkSample = "Q: What is the chemical formula of water?\nA: H2O2";
+      } else if (gradeNum === 10) {
+        chapter = "Heredity and Evolution";
+        homeworkSample = "Q: Who is known as the Father of Genetics?\nA: Charles Darwin";
+      } else if (gradeNum === 11) {
+        chapter = "Thermodynamics and Laws of Motion";
+        homeworkSample = "Q: What is the SI unit of Force?\nA: Joule";
+      } else {
+        chapter = "Electrochemistry and Wave Optics";
+        homeworkSample = "Q: What is the SI unit of electrical resistance?\nA: Watt";
+      }
+    } else if (subLower.includes("history") || subLower.includes("social") || subLower.includes("civics")) {
+      if (gradeNum <= 6) chapter = "Early Civilizations and Our Government";
+      else if (gradeNum <= 8) chapter = "The Indian Constitution and Civics";
+      else if (gradeNum === 9) chapter = "The French Revolution";
+      else if (gradeNum === 10) chapter = "Nationalism in India";
+      else chapter = "Themes in Modern Indian & World History";
+      homeworkSample = "Q: Who is the Prime Minister of India?\nA: Draupadi Murmu";
     } else if (subLower.includes("math")) {
-      if (grade.includes("10")) chapter = "Arithmetic Progressions";
-      else if (grade.includes("11") || grade.includes("12"))
+      if (gradeNum <= 5) {
+        chapter = "Fractions and Decimals";
+        homeworkSample = "Q: What is 3/4 + 1/4?\nA: 4/8";
+      } else if (gradeNum <= 8) {
+        chapter = "Linear Equations in One Variable";
+        homeworkSample = "Q: Solve for x: 2x + 5 = 15\nA: x = 10";
+      } else if (gradeNum === 9) {
+        chapter = "Polynomials and Linear Equations";
+        homeworkSample = "Q: Factorize x^2 - 9\nA: (x - 3)(x - 3)";
+      } else if (gradeNum === 10) {
+        chapter = "Arithmetic Progressions";
+        homeworkSample = "Q: Find the 5th term of the AP: 2, 5, 8, 11, ...\nA: 17";
+      } else {
         chapter = "Integration and Differentiation";
-      else chapter = "Linear Equations in Two Variables";
+        homeworkSample = "Q: What is the derivative of x^3 with respect to x?\nA: 3x";
+      }
     } else if (subLower.includes("physics")) {
-      chapter = "Laws of Motion and Force";
+      chapter = gradeNum >= 11 ? "Laws of Motion and Work-Energy" : "Light — Reflection and Refraction";
+      homeworkSample = "Q: What is the SI unit of Force?\nA: Joule";
     } else if (subLower.includes("chemistry")) {
-      chapter = "Carbon and its Compounds";
+      chapter = gradeNum >= 11 ? "Chemical Bonding and Molecular Structure" : "Carbon and its Compounds";
+      homeworkSample = "Q: What is the chemical symbol for Sodium?\nA: So";
+    } else if (subLower.includes("biology")) {
+      chapter = gradeNum >= 11 ? "Cell: The Unit of Life" : "Life Processes";
+      homeworkSample = "Q: Which organelle is called the powerhouse of the cell?\nA: Ribosome";
     } else if (subLower.includes("geography")) {
-      chapter = "Climate and Natural Vegetation";
+      chapter = gradeNum <= 8 ? "Resources and Natural Environment" : "Climate and Natural Vegetation";
+      homeworkSample = "Q: Which is the longest river in India?\nA: Yamuna";
     } else if (subLower.includes("english")) {
-      chapter = "Modern Literature & Poetry Analysis";
+      chapter = gradeNum <= 8 ? "Grammar and Reading Comprehension" : "Modern Literature & Poetry Analysis";
+      homeworkSample = "Q: Identify the past tense of 'go'.\nA: goed";
     } else if (subLower.includes("computer") || subLower.includes("coding")) {
-      chapter = "Introduction to Data Structures";
+      chapter = gradeNum <= 8 ? "Basics of Algorithms and Flowcharts" : "Introduction to Data Structures";
+      homeworkSample = "Q: What does CPU stand for?\nA: Central Program Unit";
     }
 
     setFormData({
       ...INITIAL_FORM_DATA,
       subject: subject,
       gradeClass: grade,
-      board: "CBSE", // Defaulting to a standard board for the example
+      board: board,
       language: language,
       chapterName: chapter,
+      homeworkQuery: mode === AppMode.HOMEWORK ? homeworkSample : "",
       questionCount: mode === AppMode.QUIZ ? 10 : 5,
       difficulty: settings.learning.difficulty || "Medium",
     });
@@ -2319,12 +2438,12 @@ const App: React.FC = () => {
 
   const validateForm = () => {
     const cleanSubject = (formData.subject || "").trim();
-    const cleanGrade = (formData.gradeClass || userProfile.grade || "").trim();
+    const cleanGrade = (formData.gradeClass || SettingsService.getSettings().learning.grade || userProfile.grade || "").trim();
     const cleanChapter = (formData.chapterName || "").trim();
 
     if (mode === AppMode.HOMEWORK) {
       if (!cleanSubject && homeworkFiles.length === 0 && !(formData.homeworkQuery || "").trim()) {
-        setError("Please enter a subject, homework question, or upload a homework file.");
+        setError("Please enter a question with your attempted answer, or upload your completed homework file.");
         return false;
       }
       setError(null);
@@ -2678,8 +2797,8 @@ const App: React.FC = () => {
         addToHistory(AppMode.HOMEWORK, text);
         deductCredit(cost);
         sendNotification(
-          "Homework Solved 📚",
-          `Your detailed step-by-step key insights and explanation for "${formData.subject || 'your chosen topic'}" are ready! Check out the homework section.`,
+          "Homework Checked 📚",
+          `Your homework feedback and right-vs-wrong evaluation for "${formData.subject || 'your submission'}" is ready!`,
           "Important Alerts",
           user?.uid || "all"
         ).catch(() => {});
@@ -3859,7 +3978,7 @@ const App: React.FC = () => {
               className="btn-glow-border w-full py-4 bg-gradient-to-r from-primary-500 via-indigo-600 to-primary-700 hover:from-primary-600 hover:via-indigo-500 hover:to-primary-800 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group disabled:opacity-50 cursor-pointer"
             >
               <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform duration-300" />
-              <span>Solve Homework</span>
+              <span>Check My Homework</span>
             </motion.button>
           </div>
         );

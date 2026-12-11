@@ -55,7 +55,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'account');
   const [settings, setSettings] = useState<UserSettings>(() => {
     const s = SettingsService.getSettings();
-    if (userProfile.grade) {
+    if (!s.learning.grade && userProfile.grade) {
       s.learning.grade = userProfile.grade;
     }
     return s;
@@ -216,15 +216,16 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
     }
   }, [userProfile.grade]);
 
-  // Keep SettingsView synced when header theme toggle or other components update settings
+  // Keep SettingsView synced when header theme toggle or another device updates settings
   useEffect(() => {
     const syncFromStorage = () => {
       const latest = SettingsService.getSettings();
       setSettings((prev) => ({
         ...latest,
-        learning: userProfile.grade
-          ? { ...latest.learning, grade: userProfile.grade }
-          : latest.learning,
+        learning: {
+          ...latest.learning,
+          grade: latest.learning.grade || userProfile.grade || prev.learning.grade,
+        },
         privacy: prev.privacy,
       }));
     };
@@ -240,6 +241,13 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
           [field]: value,
         };
         SettingsService.updateSettings({ appearance: nextAppearance });
+        if (onUpdateProfile) {
+          const syncedSettings = SettingsService.getSettings();
+          onUpdateProfile({
+            ...userProfile,
+            userSettings: syncedSettings,
+          });
+        }
         return {
           ...prev,
           appearance: nextAppearance,
@@ -261,22 +269,19 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
 
   const saveSettings = () => {
     SettingsService.saveSettings(settings);
+    const sanitizedSettings = SettingsService.getSettings();
     setHasChanges(false);
 
-    if (onUpdateProfile && settings.learning.grade && settings.learning.grade !== userProfile.grade) {
+    if (onUpdateProfile) {
       onUpdateProfile({
         ...userProfile,
-        grade: settings.learning.grade,
-        language: settings.learning.language || userProfile.language,
-      });
-    } else if (onUpdateProfile && settings.learning.language && settings.learning.language !== userProfile.language) {
-      onUpdateProfile({
-        ...userProfile,
-        language: settings.learning.language,
+        grade: sanitizedSettings.learning.grade || userProfile.grade,
+        language: sanitizedSettings.learning.language || userProfile.language,
+        userSettings: sanitizedSettings,
       });
     }
     
-    // Trigger global event for theme update
+    // Trigger global event for theme & class/language update
     window.dispatchEvent(new Event('settings-changed'));
     
     setShowSaveSuccess(true);
