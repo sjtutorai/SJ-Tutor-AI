@@ -106,26 +106,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
     userProfile.highestStreak || 0,
     currentStreak
   );
-  const [animatedStreakCount, setAnimatedStreakCount] = useState(0);
-
-  useEffect(() => {
-    if (currentStreak <= 0) {
-      setAnimatedStreakCount(0);
-      return;
-    }
-    let frame = 0;
-    const totalFrames = 24;
-    const timer = window.setInterval(() => {
-      frame++;
-      const next = Math.round((currentStreak * frame) / totalFrames);
-      setAnimatedStreakCount(next);
-      if (frame >= totalFrames) {
-        setAnimatedStreakCount(currentStreak);
-        window.clearInterval(timer);
-      }
-    }, 22);
-    return () => window.clearInterval(timer);
-  }, [currentStreak]);
+  const animatedStreakCount = currentStreak;
 
   const [clockTick, setClockTick] = useState(() => Date.now());
 
@@ -471,39 +452,20 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
         onQuickSubjectStudy={onQuickSubjectStudy}
       />
 
-      {/* ROW 1: Animated Multi-Level Study Streak Board + Daily Study Goals */}
+      {/* ROW 1: Multi-Level Study Streak Board + Daily Study Goals */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Animated Multi-Level Study Streak Board Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className={`lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border-2 ${displayedTier.boardCardBorder} shadow-[0_8px_32px_-6px_rgba(37,99,235,0.14)] p-5 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden transition-colors duration-500`}
+        {/* Multi-Level Study Streak Board Card (isolated stacking context, zero scroll-tearing animations) */}
+        <div
+          className={`lg:col-span-6 isolate bg-white dark:bg-slate-900 rounded-2xl border-2 ${displayedTier.boardCardBorder} shadow-[0_8px_32px_-6px_rgba(37,99,235,0.14)] p-5 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden transition-colors duration-300`}
         >
-          {/* Level-Adaptive Animated Background Wash & Floating Orbs */}
-          <motion.div
-            key={`bg-wash-${displayedTier.id}`}
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.45 }}
+          {/* Crisp Static Level-Adaptive Background Wash (no GPU-thrashing infinite blurred orbs) */}
+          <div
+            aria-hidden="true"
             className={`absolute inset-0 bg-gradient-to-br ${displayedTier.boardBgGradient} pointer-events-none`}
           />
-          <motion.div
-            animate={{
-              x: [0, 14, -8, 0],
-              y: [0, -12, 8, 0],
-              scale: [1, 1.12, 0.95, 1],
-            }}
-            transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-            className={`absolute -right-14 -top-14 w-52 h-52 rounded-full bg-gradient-to-br ${displayedTier.gradient} opacity-15 blur-3xl pointer-events-none`}
-          />
-          <motion.div
-            animate={{
-              x: [0, -10, 10, 0],
-              y: [0, 10, -10, 0],
-            }}
-            transition={{ duration: 8.5, repeat: Infinity, ease: 'easeInOut' }}
-            className={`absolute -left-16 -bottom-16 w-44 h-44 rounded-full bg-gradient-to-tr ${displayedTier.gradient} opacity-10 blur-2xl pointer-events-none`}
+          <div
+            aria-hidden="true"
+            className={`absolute -right-14 -top-14 w-48 h-48 rounded-full bg-gradient-to-br ${displayedTier.gradient} opacity-10 blur-2xl pointer-events-none`}
           />
 
           {/* Top Header: Study Streak Board Level Crest + Streak Metrics + 24h Gauge */}
@@ -524,113 +486,102 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               <button
                 type="button"
                 onClick={() => setShowBoardLevelsModal(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold shadow-2xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold shadow-2xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Layers className="w-3.5 h-3.5 text-amber-500" />
                 <span>All 9 Levels</span>
               </button>
             </div>
 
-            {/* Main Board Banner */}
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`board-hero-${displayedTier.id}`}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25 }}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 backdrop-blur-md border border-slate-200/80 dark:border-slate-800/90 shadow-xs"
-              >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <AnimatedStreakLevelCrest
-                    tier={displayedTier}
-                    size="md"
-                    isUnlocked={true}
-                    isCurrent={true}
-                  />
+            {/* Main Board Banner (stable container — no nested backdrop-blur or y-jump on scroll) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-3.5 rounded-2xl bg-white/95 dark:bg-slate-900/92 border border-slate-200/80 dark:border-slate-800/90 shadow-xs">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <AnimatedStreakLevelCrest
+                  tier={displayedTier}
+                  size="md"
+                  isUnlocked={true}
+                  isCurrent={true}
+                />
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2 flex-wrap">
-                      <span className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 dark:text-white font-mono tabular-nums">
-                        {animatedStreakCount}
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
-                        {currentStreak === 1 ? 'Day Streak' : 'Days Streak'}
-                      </span>
-                      <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono tabular-nums">
-                        (Best: {highestStreak}d)
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                        {displayedTier.emoji} {displayedTier.boardTitle}
-                      </span>
-                    </div>
-
-                    <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 line-clamp-2 sm:truncate">
-                      {displayedTier.perk} • {displayedTier.creditBonusLabel}
-                    </p>
-                  </div>
-                </div>
-
-                {/* 24h Streak Progress Mini Gauge */}
-                <div className="flex sm:flex-col items-center justify-between sm:justify-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-800 shrink-0">
-                  <span className="sm:hidden text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    24h Next Streak Cycle
-                  </span>
-                  <div className="flex items-center sm:flex-col gap-2 sm:gap-0.5">
-                    <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center shrink-0">
-                      <svg className="w-12 h-12 sm:w-14 sm:h-14 -rotate-90" viewBox="0 0 56 56">
-                        <circle
-                          cx="28"
-                          cy="28"
-                          r="23"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="4.5"
-                          className="text-slate-200/70 dark:text-slate-800"
-                        />
-                        <motion.circle
-                          cx="28"
-                          cy="28"
-                          r="23"
-                          fill="none"
-                          stroke={`url(#dashBoardGrad-${displayedTier.id})`}
-                          strokeWidth="4.5"
-                          strokeLinecap="round"
-                          strokeDasharray={144.5}
-                          initial={{ strokeDashoffset: 144.5 }}
-                          animate={{
-                            strokeDashoffset:
-                              144.5 - (144.5 * Math.max(5, cycleProgress.progressPercent)) / 100,
-                          }}
-                          transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-                        />
-                        <defs>
-                          <linearGradient
-                            id={`dashBoardGrad-${displayedTier.id}`}
-                            x1="0%"
-                            y1="0%"
-                            x2="100%"
-                            y2="100%"
-                          >
-                            <stop offset="0%" stopColor={displayedTier.boardAccentHex} />
-                            <stop offset="100%" stopColor={displayedTier.boardSecondaryHex} />
-                          </linearGradient>
-                        </defs>
-                      </svg>
-                      <span className="absolute text-[10px] font-extrabold font-mono tabular-nums text-slate-800 dark:text-slate-100">
-                        {Math.round(cycleProgress.progressPercent)}%
-                      </span>
-                    </div>
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {cycleProgress.canClaim ? 'Ready!' : cycleProgress.formattedRemaining}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <span className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 dark:text-white font-mono tabular-nums">
+                      {animatedStreakCount}
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
+                      {currentStreak === 1 ? 'Day Streak' : 'Days Streak'}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+                      (Best: {highestStreak}d)
                     </span>
                   </div>
+
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      {displayedTier.emoji} {displayedTier.boardTitle}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 line-clamp-2 sm:truncate">
+                    {displayedTier.perk} • {displayedTier.creditBonusLabel}
+                  </p>
                 </div>
-              </motion.div>
-            </AnimatePresence>
+              </div>
+
+              {/* 24h Streak Progress Mini Gauge */}
+              <div className="flex sm:flex-col items-center justify-between sm:justify-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-800 shrink-0">
+                <span className="sm:hidden text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  24h Next Streak Cycle
+                </span>
+                <div className="flex items-center sm:flex-col gap-2 sm:gap-0.5">
+                  <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center shrink-0">
+                    <svg className="w-12 h-12 sm:w-14 sm:h-14 -rotate-90" viewBox="0 0 56 56">
+                      <circle
+                        cx="28"
+                        cy="28"
+                        r="23"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="4.5"
+                        className="text-slate-200/70 dark:text-slate-800"
+                      />
+                      <circle
+                        cx="28"
+                        cy="28"
+                        r="23"
+                        fill="none"
+                        stroke={`url(#dashBoardGrad-${displayedTier.id})`}
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                        strokeDasharray={144.5}
+                        strokeDashoffset={
+                          144.5 - (144.5 * Math.max(5, cycleProgress.progressPercent)) / 100
+                        }
+                        className="transition-[stroke-dashoffset] duration-700 ease-out"
+                      />
+                      <defs>
+                        <linearGradient
+                          id={`dashBoardGrad-${displayedTier.id}`}
+                          x1="0%"
+                          y1="0%"
+                          x2="100%"
+                          y2="100%"
+                        >
+                          <stop offset="0%" stopColor={displayedTier.boardAccentHex} />
+                          <stop offset="100%" stopColor={displayedTier.boardSecondaryHex} />
+                        </linearGradient>
+                      </defs>
+                    </svg>
+                    <span className="absolute text-[10px] font-extrabold font-mono tabular-nums text-slate-800 dark:text-slate-100">
+                      {Math.round(cycleProgress.progressPercent)}%
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                    {cycleProgress.canClaim ? 'Ready!' : cycleProgress.formattedRemaining}
+                  </span>
+                </div>
+              </div>
+            </div>
 
             {/* Level Progression Bar to Next Study Streak Board Level */}
             <div className="mt-3.5 px-1">
@@ -655,21 +606,12 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                 </span>
               </div>
               <div className="w-full h-2.5 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden p-0.5">
-                <motion.div
-                  key={`prog-${displayedTier.id}-${tierProgress.percentage}`}
-                  initial={{ width: 0 }}
-                  animate={{
+                <div
+                  style={{
                     width: `${Math.max(6, tierProgress.percentage)}%`,
                   }}
-                  transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-                  className={`h-full rounded-full bg-gradient-to-r ${displayedTier.gradient} relative overflow-hidden`}
-                >
-                  <motion.div
-                    animate={{ x: ['-100%', '220%'] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
-                    className="w-1/2 h-full bg-gradient-to-r from-transparent via-white/45 to-transparent"
-                  />
-                </motion.div>
+                  className={`h-full rounded-full transition-[width] duration-700 ease-out bg-gradient-to-r ${displayedTier.gradient}`}
+                />
               </div>
             </div>
           </div>
@@ -734,13 +676,10 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               ))}
             </div>
           </div>
-        </motion.div>
+        </div>
 
         {/* Daily Study Goals Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+        <div
           className="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_6px_28px_-6px_rgba(15,23,42,0.06)] p-6 flex flex-col justify-between"
         >
           <div>
@@ -771,13 +710,11 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               </div>
             </div>
 
-            {/* Animated Progress Bar */}
+            {/* Smooth Progress Bar (CSS width transition — zero scroll reset glitches) */}
             <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-4">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${goalsPercentage}%` }}
-                transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                className="h-full rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600"
+              <div
+                style={{ width: `${goalsPercentage}%` }}
+                className="h-full rounded-full transition-[width] duration-500 ease-out bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600"
               />
             </div>
 
@@ -865,10 +802,10 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </motion.div>
+        </div>
       </div>
 
-      {/* ROW 2: Animated Subject Progress Cards */}
+      {/* ROW 2: Subject Progress Cards */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_6px_28px_-6px_rgba(15,23,42,0.06)] p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
           <div>
@@ -891,16 +828,12 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {subjectProgressList.map((subj, idx) => (
-            <motion.button
+          {subjectProgressList.map((subj) => (
+            <button
               type="button"
               key={subj.name}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.1 + idx * 0.07, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -3 }}
               onClick={() => onQuickSubjectStudy(subj.name, AppMode.TUTOR)}
-              className="text-left p-4 rounded-xl bg-slate-50/75 dark:bg-slate-800/50 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-white dark:hover:bg-slate-800 transition-all shadow-xs hover:shadow-md cursor-pointer group"
+              className="text-left p-4 rounded-xl bg-slate-50/75 dark:bg-slate-800/50 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-white dark:hover:bg-slate-800 hover:-translate-y-0.5 transition-all shadow-xs hover:shadow-md cursor-pointer group"
             >
               <div className="flex items-center justify-between gap-2 mb-2.5">
                 <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -912,11 +845,9 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               </div>
 
               <div className="w-full h-2 bg-slate-200/80 dark:bg-slate-700 rounded-full overflow-hidden mb-3">
-                <motion.div
-                  initial={{ width: 0 }}
-                  animate={{ width: `${subj.progress}%` }}
-                  transition={{ duration: 0.85, delay: 0.15 + idx * 0.08, ease: [0.16, 1, 0.3, 1] }}
-                  className={`h-full rounded-full bg-gradient-to-r ${subj.palette.bar}`}
+                <div
+                  style={{ width: `${subj.progress}%` }}
+                  className={`h-full rounded-full transition-[width] duration-500 ease-out bg-gradient-to-r ${subj.palette.bar}`}
                 />
               </div>
 
@@ -928,7 +859,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   {subj.avgScore !== null ? `Quiz Avg ${subj.avgScore}%` : 'Study now →'}
                 </span>
               </div>
-            </motion.button>
+            </button>
           ))}
         </div>
       </div>
@@ -936,10 +867,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
       {/* ROW 3: Professional Charts (Weekly Study Activity + Quiz & Activity Mix) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Weekly Study Activity SVG Chart */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+        <div
           className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_6px_28px_-6px_rgba(15,23,42,0.06)] p-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -998,20 +926,14 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               })}
 
               {areaChartGeometry.areaPath && (
-                <motion.path
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.8 }}
+                <path
                   d={areaChartGeometry.areaPath}
                   fill="url(#weeklyAreaFill)"
                 />
               )}
 
               {areaChartGeometry.linePath && (
-                <motion.path
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: 1 }}
-                  transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }}
+                <path
                   d={areaChartGeometry.linePath}
                   fill="none"
                   stroke="url(#weeklyLineGrad)"
@@ -1065,13 +987,10 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               </div>
             )}
           </div>
-        </motion.div>
+        </div>
 
         {/* Assessment & Learning Mix Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        <div
           className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_6px_28px_-6px_rgba(15,23,42,0.06)] p-6 flex flex-col justify-between"
         >
           <div>
@@ -1113,11 +1032,9 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                       </span>
                     </div>
                     <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${pct}%` }}
-                        transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-                        className={`h-full rounded-full ${mod.color}`}
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className={`h-full rounded-full transition-[width] duration-500 ease-out ${mod.color}`}
                       />
                     </div>
                   </div>
@@ -1142,11 +1059,9 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
                   {studyMix.scoredQuizzes.map((q, idx) => (
                     <div key={idx} className="flex flex-col items-center justify-end h-full gap-1" title={`${q.title}: ${q.pct}%`}>
                       <div className="w-full bg-slate-200/70 dark:bg-slate-700 rounded-t-md h-full flex items-end overflow-hidden">
-                        <motion.div
-                          initial={{ height: 0 }}
-                          animate={{ height: `${Math.max(12, q.pct)}%` }}
-                          transition={{ duration: 0.7, delay: idx * 0.06 }}
-                          className="w-full bg-gradient-to-t from-blue-600 to-violet-500 rounded-t-md"
+                        <div
+                          style={{ height: `${Math.max(12, q.pct)}%` }}
+                          className="w-full transition-[height] duration-500 ease-out bg-gradient-to-t from-blue-600 to-violet-500 rounded-t-md"
                         />
                       </div>
                       <span className="text-[9px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums">
@@ -1171,7 +1086,7 @@ export const StudentDashboardCharts: React.FC<StudentDashboardChartsProps> = ({
               </div>
             )}
           </div>
-        </motion.div>
+        </div>
       </div>
 
       {/* FULL 9-LEVEL STUDY STREAK BOARD EXPLORER MODAL */}

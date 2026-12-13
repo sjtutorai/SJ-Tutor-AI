@@ -375,73 +375,13 @@ export const StreakTierIcon: React.FC<StreakTierIconProps> = ({
 
   const currentSizeClass = sizeClasses[size] || sizeClasses.md;
 
-  // Distinct motion keyframe animations per board level
+  // Calm, centered scale breathing animation (no erratic vertical y-bouncing or 3D flip clipping)
   const getMotionAnimation = () => {
     if (!animate) return {};
-    switch (tier.animationStyle) {
-      case 'pulse':
-        return {
-          scale: [1, 1.12, 1],
-          rotate: [0, 4, -4, 0],
-          transition: { duration: 2.6, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'flicker':
-        return {
-          scale: [1, 1.16, 0.96, 1.12, 1],
-          rotate: [0, -6, 6, -3, 0],
-          y: [0, -2, 0],
-          transition: { duration: 1.9, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'electric':
-        return {
-          scale: [1, 1.18, 1, 1.14, 1],
-          rotate: [0, 8, -8, 4, 0],
-          transition: { duration: 1.6, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'fortress':
-        return {
-          scale: [1, 1.1, 1],
-          y: [0, -2.5, 0],
-          transition: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'orbit':
-        return {
-          y: [0, -3.5, 0],
-          rotate: [0, 10, -6, 0],
-          scale: [1, 1.14, 1],
-          transition: { duration: 2.0, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'prism':
-        return {
-          rotateY: [0, 180, 360],
-          scale: [1, 1.15, 1],
-          transition: { duration: 3.4, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'solar':
-        return {
-          scale: [1, 1.18, 1.05, 1.18, 1],
-          rotate: [0, -7, 7, 0],
-          y: [0, -2, 0],
-          transition: { duration: 2.1, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'supernova':
-        return {
-          rotate: [0, 20, -20, 0],
-          scale: [1, 1.22, 0.95, 1.18, 1],
-          transition: { duration: 2.4, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      case 'cosmic':
-        return {
-          scale: [1, 1.2, 1.05, 1.22, 1],
-          rotate: [0, 12, -12, 0],
-          transition: { duration: 2.8, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-      default:
-        return {
-          scale: [1, 1.1, 1],
-          transition: { duration: 2, repeat: Infinity, ease: 'easeInOut' as const }
-        };
-    }
+    return {
+      scale: [1, 1.07, 1],
+      transition: { duration: 2.8, repeat: Infinity, ease: 'easeInOut' as const },
+    };
   };
 
   const renderIcon = () => {
@@ -499,10 +439,10 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
   isCurrent = false,
 }) => {
   const wrapperPadding = {
-    sm: 'p-1.5',
-    md: 'p-2',
-    lg: 'p-2',
-    xl: 'p-2.5',
+    sm: 'p-1',
+    md: 'p-1.5',
+    lg: 'p-1.5',
+    xl: 'p-2',
   };
 
   const containerSizes = {
@@ -521,63 +461,30 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
 
   return (
     <div className={`relative inline-flex items-center justify-center shrink-0 ${wrapperPadding[size]}`}>
-      {/* Level-dependent outer rotating orbital ring for Level 3+ (contained within wrapper bounds) */}
-      {isUnlocked && tier.tierRank >= 3 && (
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{
-            duration: Math.max(6, 18 - tier.tierRank),
-            repeat: Infinity,
-            ease: 'linear',
-          }}
-          className={`absolute inset-0.5 rounded-2xl border border-dashed pointer-events-none ${tier.borderColor} opacity-75`}
-        />
-      )}
-
-      {/* Counter-rotating second ring for high tiers (Level 6+, contained within wrapper bounds) */}
-      {isUnlocked && tier.tierRank >= 6 && (
-        <motion.div
-          animate={{ rotate: -360, scale: [0.98, 1.02, 0.98] }}
-          transition={{
-            rotate: { duration: 10, repeat: Infinity, ease: 'linear' },
-            scale: { duration: 2.4, repeat: Infinity, ease: 'easeInOut' },
-          }}
-          className={`absolute inset-0 rounded-3xl border pointer-events-none ${tier.borderColor} opacity-45`}
-        />
-      )}
-
-      {/* Soft breathing glow behind active crest */}
+      {/* Clean static outer accent frame (no rotating square corners clipping) */}
       {(isCurrent || (isUnlocked && tier.tierRank >= 2)) && (
-        <motion.div
-          animate={{
-            scale: [0.92, 1.06, 0.92],
-            opacity: isCurrent ? [0.4, 0.75, 0.4] : [0.2, 0.45, 0.2],
-          }}
-          transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
-          className={`absolute inset-1.5 rounded-2xl bg-gradient-to-tr ${tier.gradient} blur-md pointer-events-none`}
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 rounded-2xl border ${tier.borderColor} ${
+            isCurrent ? 'opacity-60' : 'opacity-30'
+          } pointer-events-none`}
+        />
+      )}
+
+      {/* Soft static glow behind active crest */}
+      {(isCurrent || (isUnlocked && tier.tierRank >= 2)) && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-1.5 rounded-2xl bg-gradient-to-tr ${tier.gradient} blur-md ${
+            isCurrent ? 'opacity-45' : 'opacity-25'
+          } pointer-events-none`}
         />
       )}
 
       {/* Core Crest Box */}
-      <motion.div
-        whileHover={{ scale: 1.06, rotate: 2 }}
-        transition={{ duration: 0.18 }}
-        className={`relative ${containerSizes[size]} bg-gradient-to-tr ${tier.gradient} flex items-center justify-center text-white shadow-lg ${tier.glowColor} border border-white/40 overflow-hidden`}
+      <div
+        className={`relative ${containerSizes[size]} bg-gradient-to-tr ${tier.gradient} flex items-center justify-center text-white shadow-lg ${tier.glowColor} border border-white/40 overflow-hidden transition-transform duration-200 hover:scale-105`}
       >
-        {/* Shimmer sweep for unlocked tiers */}
-        {isUnlocked && (
-          <motion.div
-            animate={{ x: ['-140%', '220%'] }}
-            transition={{
-              duration: 2.8,
-              repeat: Infinity,
-              repeatDelay: Math.max(0.8, 3.5 - tier.tierRank * 0.25),
-              ease: 'easeInOut',
-            }}
-            className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent -skew-x-12 pointer-events-none"
-          />
-        )}
-
         <StreakTierIcon
           tier={tier}
           size={iconSizes[size]}
@@ -589,7 +496,7 @@ export const AnimatedStreakLevelCrest: React.FC<AnimatedStreakCrestProps> = ({
         <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-slate-950/80 text-white font-mono font-black text-[9px] leading-tight border border-white/25 z-20">
           L{tier.tierRank}
         </span>
-      </motion.div>
+      </div>
     </div>
   );
 };

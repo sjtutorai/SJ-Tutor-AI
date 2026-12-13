@@ -235,6 +235,7 @@ export const syncBrowserUrl = (
     inviteCode?: string | null;
     groupSlug?: string | null;
     customTitle?: string;
+    isAuthenticated?: boolean;
   } = {}
 ) => {
   try {
@@ -248,8 +249,22 @@ export const syncBrowserUrl = (
       return;
     }
 
+    const isPublicStaticMode =
+      mode === AppMode.ABOUT || mode === AppMode.PRIVACY || mode === AppMode.TERMS;
+
     let targetPath = ROUTE_PATH_MAP[mode] || "/dashboard";
     let targetTitle = ROUTE_TITLES[mode] || "SJ Tutor AI";
+
+    if (
+      options.isAuthenticated === false &&
+      !options.modal &&
+      !options.shareId &&
+      !options.inviteCode &&
+      !isPublicStaticMode
+    ) {
+      targetPath = "/";
+      targetTitle = "SJ Tutor AI - Your AI Study Buddy";
+    }
 
     if (options.modal === "signin") {
       targetPath = "/login";

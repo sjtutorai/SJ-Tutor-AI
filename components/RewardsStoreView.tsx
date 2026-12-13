@@ -27,10 +27,12 @@ import {
   EXCLUSIVE_AVATAR_VARIANTS,
   formatRemainingTimeShort,
   getRewardDeadlineTimestamp,
+  getRewardXpCost,
   getStoreRewardById,
   isRewardCurrentlyAvailable,
   REWARD_CATEGORIES,
   RewardCategoryId,
+  RewardPaymentMethod,
   RewardRedemptionRecord,
   StoreRewardItem,
   StudentInventoryItem,
@@ -78,6 +80,8 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
   } = useGamification();
 
   const [activeTab, setActiveTab] = useState<StoreTab>('store');
+  const [paymentMethod, setPaymentMethod] = useState<RewardPaymentMethod>('xp');
+  const [modalPaymentMethod, setModalPaymentMethod] = useState<RewardPaymentMethod>('xp');
   const [selectedCategory, setSelectedCategory] = useState<'all' | RewardCategoryId>('all');
   const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -91,6 +95,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successModal, setSuccessModal] = useState<{
     reward: StoreRewardItem;
+    paymentMethod: RewardPaymentMethod;
     response: ClientRewardRedemptionResponse;
   } | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -101,6 +106,8 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  const availableXp = Math.max(0, Math.floor(Number(profile?.totalXP || 0)));
+  const totalXpSpent = Math.max(0, Math.floor(Number(profile?.totalXpSpent || 0)));
   const availableCoins = Math.max(0, Math.floor(Number(profile?.availableCoins || 0)));
   const totalCoinsRedeemed = Math.max(0, Math.floor(Number(profile?.totalCoinsRedeemed || 0)));
   const totalCoinsEarned = Math.max(
@@ -140,7 +147,10 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return rewardsCatalog.filter((item) => {
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (availabilityFilter === 'affordable' && availableCoins < item.costCoins) return false;
+      if (availabilityFilter === 'affordable') {
+        const xpCost = getRewardXpCost(item);
+        if (availableCoins < item.costCoins && availableXp < xpCost) return false;
+      }
       if (availabilityFilter === 'limited' && !item.limitedTime) return false;
       if (q) {
         const hay = `${item.name} ${item.description} ${item.categoryLabel} ${item.shortBenefit}`.toLowerCase();
@@ -148,7 +158,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
       }
       return true;
     });
-  }, [rewardsCatalog, selectedCategory, availabilityFilter, searchQuery, availableCoins]);
+  }, [rewardsCatalog, selectedCategory, availabilityFilter, searchQuery, availableCoins, availableXp]);
 
   const filteredInventory = useMemo(() => {
     return inventory.filter((item) => {
@@ -176,15 +186,32 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
     });
   }, [redemptions, historyFilter, doubleXpExpiresAt, nowTick]);
 
+  const openRedeemModal = (reward: StoreRewardItem, preferredMethod?: RewardPaymentMethod) => {
+    setErrorMessage(null);
+    const xpCost = getRewardXpCost(reward);
+    const initialMethod: RewardPaymentMethod =
+      preferredMethod ||
+      (paymentMethod === 'xp'
+        ? availableXp >= xpCost || availableCoins < reward.costCoins
+          ? 'xp'
+          : 'coins'
+        : availableCoins >= reward.costCoins || availableXp < xpCost
+        ? 'coins'
+        : 'xp');
+    setModalPaymentMethod(initialMethod);
+    setConfirmReward(reward);
+  };
+
   const handleConfirmRedemption = async () => {
     if (!confirmReward || isRedeeming) return;
     setIsRedeeming(true);
     setErrorMessage(null);
+    const chosenMethod = modalPaymentMethod;
     try {
-      const res = await redeemReward(confirmReward.id);
+      const res = await redeemReward(confirmReward.id, chosenMethod);
       const redeemedItem = confirmReward;
       setConfirmReward(null);
-      setSuccessModal({ reward: redeemedItem, response: res });
+      setSuccessModal({ reward: redeemedItem, paymentMethod: chosenMethod, response: res });
 
       // Trigger celebratory confetti (upgraded to golden starburst if student owns Celebration Animations)
       const hasEnhancedCelebration =
@@ -244,8 +271,14 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
     const isOwned = reward.kind === 'permanent' && ownedRewardIds.has(reward.id);
     const isEquipped = isOwned && equippedRewardIds.has(reward.id);
     const available = isRewardCurrentlyAvailable(reward, nowTick);
-    const canAfford = availableCoins >= reward.costCoins;
-    const shortage = Math.max(0, reward.costCoins - availableCoins);
+    const costXp = getRewardXpCost(reward);
+    const canAffordCoins = availableCoins >= reward.costCoins;
+    const canAffordXp = availableXp >= costXp;
+    const canAffordSelected = paymentMethod === 'xp' ? canAffordXp : canAffordCoins;
+    const canAffordAlt = paymentMethod === 'xp' ? canAffordCoins : canAffordXp;
+    const coinShortage = Math.max(0, reward.costCoins - availableCoins);
+    const xpShortage = Math.max(0, costXp - availableXp);
+    const shortage = paymentMethod === 'xp' ? xpShortage : coinShortage;
     const ownedCharges = consumableCountByRewardId.get(reward.id) || 0;
     const deadlineTs = getRewardDeadlineTimestamp(reward, nowTick);
 
@@ -253,7 +286,13 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
       isOwned,
       isEquipped,
       available,
-      canAfford,
+      costXp,
+      canAffordCoins,
+      canAffordXp,
+      canAffordSelected,
+      canAffordAlt,
+      coinShortage,
+      xpShortage,
       shortage,
       ownedCharges,
       deadlineTs,
@@ -290,7 +329,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                 SJ Rewards Store
               </h1>
               <p className="text-sm sm:text-base text-slate-300 mt-1">
-                Earn Coins. Unlock Rewards. Celebrate Learning.
+                Earn XP &amp; Coins. Unlock Rewards. Celebrate Learning.
               </p>
             </div>
 
@@ -338,10 +377,28 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
             </div>
           </div>
 
-          {/* 3-Column Wallet Metrics Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6 pt-5 border-t border-white/10">
+          {/* 4-Column Wallet Metrics Strip (XP + SJ Coins) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-6 pt-5 border-t border-white/10">
             <div className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-3.5 flex items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-300">Available XP Balance</p>
+                <p className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-indigo-300 mt-0.5">
+                  {availableXp.toLocaleString()}
+                  <span className="text-sm font-bold text-indigo-200/80 ml-1">XP</span>
+                </p>
+                {totalXpSpent > 0 && (
+                  <p className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                    {totalXpSpent.toLocaleString()} XP spent
+                  </p>
+                )}
+              </div>
+              <div className="w-11 h-11 rounded-xl bg-indigo-400/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300 shrink-0">
+                <Zap className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-300">Current SJ Coin Balance</p>
                 <p className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-amber-300 mt-0.5">
                   {availableCoins.toLocaleString()}
@@ -353,7 +410,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
             </div>
 
             <div className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-3.5 flex items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-300">Total Coins Earned</p>
                 <p className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-emerald-300 mt-0.5">
                   {totalCoinsEarned.toLocaleString()}
@@ -365,7 +422,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
             </div>
 
             <div className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-3.5 flex items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-300">Total Coins Redeemed</p>
                 <p className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-sky-300 mt-0.5">
                   {totalCoinsRedeemed.toLocaleString()}
@@ -410,7 +467,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
           </div>
 
           <p className="hidden md:block text-xs text-slate-500 dark:text-slate-400 shrink-0">
-            XP stays permanent · Only SJ Coins are redeemed
+            Buy with XP or SJ Coins · Level &amp; Rank stay intact
           </p>
         </div>
       </section>
@@ -477,7 +534,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
               })}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-md">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -489,27 +546,61 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                 />
               </div>
 
-              <div className="flex items-center gap-2">
-                {(
-                  [
-                    { id: 'all' as AvailabilityFilter, label: 'All' },
-                    { id: 'affordable' as AvailabilityFilter, label: 'Can Afford' },
-                    { id: 'limited' as AvailabilityFilter, label: 'Limited Time' },
-                  ] as const
-                ).map((opt) => (
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+                {/* Payment Currency Toggle */}
+                <div
+                  role="group"
+                  aria-label="Choose reward payment currency"
+                  className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700"
+                >
                   <button
-                    key={opt.id}
                     type="button"
-                    onClick={() => setAvailabilityFilter(opt.id)}
-                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                      availabilityFilter === opt.id
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    onClick={() => setPaymentMethod('xp')}
+                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                      paymentMethod === 'xp'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    {opt.label}
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Pay with XP</span>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('coins')}
+                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                      paymentMethod === 'coins'
+                        ? 'bg-amber-500 text-slate-950 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Coins className="w-3.5 h-3.5" />
+                    <span>Pay with Coins</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all' as AvailabilityFilter, label: 'All' },
+                      { id: 'affordable' as AvailabilityFilter, label: 'Can Afford' },
+                      { id: 'limited' as AvailabilityFilter, label: 'Limited Time' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAvailabilityFilter(opt.id)}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                        availabilityFilter === opt.id
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -539,7 +630,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
               </h3>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
                 {availabilityFilter === 'affordable'
-                  ? 'Complete quizzes to earn more SJ Coins, or switch to All rewards to preview upcoming unlocks.'
+                  ? 'Complete quizzes to earn more XP and SJ Coins, or switch to All rewards to preview upcoming unlocks.'
                   : 'Try clearing your search or choosing another reward category.'}
               </p>
               <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
@@ -560,7 +651,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                     onClick={() => onNavigateMode(AppMode.QUIZ)}
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5"
                   >
-                    <span>Take a Quiz to Earn Coins</span>
+                    <span>Take a Quiz to Earn XP &amp; Coins</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 )}
@@ -630,9 +721,23 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                             {reward.name}
                           </h3>
                         </div>
-                        <div className="shrink-0 flex items-center gap-1 text-amber-600 dark:text-amber-400 font-mono tabular-nums font-extrabold text-sm bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-lg border border-amber-200/70 dark:border-amber-800/60">
-                          <Coins className="w-3.5 h-3.5" />
-                          <span>{reward.costCoins.toLocaleString()}</span>
+                        <div className="shrink-0 flex flex-col items-end">
+                          {paymentMethod === 'xp' ? (
+                            <div className="flex items-center gap-1 text-indigo-600 dark:text-indigo-300 font-mono tabular-nums font-extrabold text-sm bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded-lg border border-indigo-200/80 dark:border-indigo-800/60">
+                              <Zap className="w-3.5 h-3.5" />
+                              <span>{state.costXp.toLocaleString()} XP</span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-mono tabular-nums font-extrabold text-sm bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-lg border border-amber-200/70 dark:border-amber-800/60">
+                              <Coins className="w-3.5 h-3.5" />
+                              <span>{reward.costCoins.toLocaleString()}</span>
+                            </div>
+                          )}
+                          <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 mt-0.5">
+                            {paymentMethod === 'xp'
+                              ? `or ${reward.costCoins.toLocaleString()} Coins`
+                              : `or ${state.costXp.toLocaleString()} XP`}
+                          </span>
                         </div>
                       </div>
 
@@ -648,7 +753,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                         </span>
                       </div>
 
-                      {/* Primary Action CTA with exact states */}
+                      {/* Primary Action CTA with dual-currency states */}
                       <div className="mt-3.5">
                         {state.isEquipped ? (
                           <button
@@ -676,32 +781,57 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                           >
                             Limited Time Ended
                           </button>
-                        ) : state.canAfford ? (
+                        ) : state.canAffordSelected ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              setErrorMessage(null);
-                              setConfirmReward(reward);
-                            }}
+                            onClick={() => openRedeemModal(reward, paymentMethod)}
                             className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition-colors inline-flex items-center justify-center gap-2"
                           >
-                            <Sparkles className="w-4 h-4" />
+                            {paymentMethod === 'xp' ? (
+                              <Zap className="w-4 h-4" />
+                            ) : (
+                              <Sparkles className="w-4 h-4" />
+                            )}
                             <span>
-                              {reward.limitedTime ? 'Redeem · Limited Time' : 'Redeem'}
+                              {paymentMethod === 'xp'
+                                ? reward.limitedTime
+                                  ? 'Buy with XP · Limited'
+                                  : 'Buy with XP'
+                                : reward.limitedTime
+                                ? 'Redeem · Limited Time'
+                                : 'Redeem with Coins'}
+                            </span>
+                          </button>
+                        ) : state.canAffordAlt ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openRedeemModal(reward, paymentMethod === 'xp' ? 'coins' : 'xp')
+                            }
+                            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition-colors inline-flex items-center justify-center gap-2"
+                          >
+                            {paymentMethod === 'xp' ? (
+                              <Coins className="w-4 h-4" />
+                            ) : (
+                              <Zap className="w-4 h-4" />
+                            )}
+                            <span>
+                              {paymentMethod === 'xp'
+                                ? `Buy with ${reward.costCoins.toLocaleString()} Coins`
+                                : `Buy with ${state.costXp.toLocaleString()} XP`}
                             </span>
                           </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              setErrorMessage(null);
-                              setConfirmReward(reward);
-                            }}
+                            onClick={() => openRedeemModal(reward, paymentMethod)}
                             className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
                           >
                             <Lock className="w-3.5 h-3.5" />
                             <span>
-                              Not Enough Coins · Need {state.shortage.toLocaleString()} more
+                              {paymentMethod === 'xp'
+                                ? `Not Enough XP · Need ${state.xpShortage.toLocaleString()} more`
+                                : `Not Enough Coins · Need ${state.coinShortage.toLocaleString()} more`}
                             </span>
                           </button>
                         )}
@@ -982,7 +1112,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                 Redemption History
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                Complete verified ledger of your SJ Coin redemptions and activation status.
+                Complete verified ledger of your XP and SJ Coin redemptions and activation status.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1018,7 +1148,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
                 {historyFilter === 'active'
                   ? 'You have no currently equipped or active rewards in this filter.'
-                  : 'Once you redeem a reward using your SJ Coins, your verified transaction history will appear here.'}
+                  : 'Once you redeem a reward using your XP or SJ Coins, your verified transaction history will appear here.'}
               </p>
               <button
                 type="button"
@@ -1036,87 +1166,111 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       <th className="py-3.5 px-5">Reward</th>
-                      <th className="py-3.5 px-4">Coins Spent</th>
+                      <th className="py-3.5 px-4">Amount Spent</th>
                       <th className="py-3.5 px-4">Redemption Date</th>
                       <th className="py-3.5 px-4">Transaction Status</th>
                       <th className="py-3.5 px-5">Activation Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                    {filteredHistory.map((rec: RewardRedemptionRecord) => (
-                      <tr
-                        key={rec.id}
-                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                      >
-                        <td className="py-3.5 px-5">
-                          <p className="font-semibold text-slate-900 dark:text-white">
-                            {rec.rewardName}
-                          </p>
-                          {rec.outcomeSummary && (
-                            <p className="text-xs text-violet-600 dark:text-violet-400 mt-0.5">
-                              {rec.outcomeSummary}
+                    {filteredHistory.map((rec: RewardRedemptionRecord) => {
+                      const paidWithXp =
+                        rec.paymentMethod === 'xp' || (typeof rec.xpSpent === 'number' && rec.xpSpent > 0);
+                      return (
+                        <tr
+                          key={rec.id}
+                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                        >
+                          <td className="py-3.5 px-5">
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                              {rec.rewardName}
                             </p>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
-                          -{rec.coinsSpent.toLocaleString()} Coins
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">
-                          {formatDateTime(rec.redeemedAt)}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {rec.transactionStatus === 'completed' ? 'Completed' : 'Failed'}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <ActivationStatusBadge
-                            rec={rec}
-                            doubleXpExpiresAt={doubleXpExpiresAt}
-                            nowTick={nowTick}
-                          />
-                        </td>
-                      </tr>
-                    ))}
+                            {rec.outcomeSummary && (
+                              <p className="text-xs text-violet-600 dark:text-violet-400 mt-0.5">
+                                {rec.outcomeSummary}
+                              </p>
+                            )}
+                          </td>
+                          <td
+                            className={`py-3.5 px-4 font-mono tabular-nums font-bold ${
+                              paidWithXp
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {paidWithXp
+                              ? `-${(rec.xpSpent || 0).toLocaleString()} XP`
+                              : `-${rec.coinsSpent.toLocaleString()} Coins`}
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">
+                            {formatDateTime(rec.redeemedAt)}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {rec.transactionStatus === 'completed' ? 'Completed' : 'Failed'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <ActivationStatusBadge
+                              rec={rec}
+                              doubleXpExpiresAt={doubleXpExpiresAt}
+                              nowTick={nowTick}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
 
               {/* Mobile / Tablet Stacked Cards */}
               <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredHistory.map((rec: RewardRedemptionRecord) => (
-                  <div key={rec.id} className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-bold text-sm text-slate-900 dark:text-white">
-                          {rec.rewardName}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {formatDateTime(rec.redeemedAt)}
-                        </p>
+                {filteredHistory.map((rec: RewardRedemptionRecord) => {
+                  const paidWithXp =
+                    rec.paymentMethod === 'xp' || (typeof rec.xpSpent === 'number' && rec.xpSpent > 0);
+                  return (
+                    <div key={rec.id} className="p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-sm text-slate-900 dark:text-white">
+                            {rec.rewardName}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            {formatDateTime(rec.redeemedAt)}
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono tabular-nums text-xs font-bold shrink-0 ${
+                            paidWithXp
+                              ? 'text-indigo-600 dark:text-indigo-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {paidWithXp
+                            ? `-${(rec.xpSpent || 0).toLocaleString()} XP`
+                            : `-${rec.coinsSpent.toLocaleString()} Coins`}
+                        </span>
                       </div>
-                      <span className="font-mono tabular-nums text-xs font-bold text-amber-600 dark:text-amber-400 shrink-0">
-                        -{rec.coinsSpent.toLocaleString()} Coins
-                      </span>
+                      {rec.outcomeSummary && (
+                        <p className="text-xs text-violet-600 dark:text-violet-400">
+                          {rec.outcomeSummary}
+                        </p>
+                      )}
+                      <div className="flex items-center justify-between pt-1 text-xs">
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          Transaction: {rec.transactionStatus === 'completed' ? 'Completed' : 'Failed'}
+                        </span>
+                        <ActivationStatusBadge
+                          rec={rec}
+                          doubleXpExpiresAt={doubleXpExpiresAt}
+                          nowTick={nowTick}
+                        />
+                      </div>
                     </div>
-                    {rec.outcomeSummary && (
-                      <p className="text-xs text-violet-600 dark:text-violet-400">
-                        {rec.outcomeSummary}
-                      </p>
-                    )}
-                    <div className="flex items-center justify-between pt-1 text-xs">
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                        Transaction: {rec.transactionStatus === 'completed' ? 'Completed' : 'Failed'}
-                      </span>
-                      <ActivationStatusBadge
-                        rec={rec}
-                        doubleXpExpiresAt={doubleXpExpiresAt}
-                        nowTick={nowTick}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1165,106 +1319,197 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                   {confirmReward.description}
                 </p>
 
-                {/* Balance Breakdown */}
-                <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2.5 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Required SJ Coins</span>
-                    <span className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
-                      {confirmReward.costCoins.toLocaleString()} Coins
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Your Available Balance</span>
-                    <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
-                      {availableCoins.toLocaleString()} Coins
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                    {availableCoins >= confirmReward.costCoins ? (
-                      <>
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">
-                          Balance After Redemption
-                        </span>
-                        <span className="font-mono tabular-nums font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {(availableCoins - confirmReward.costCoins).toLocaleString()} Coins
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-semibold text-rose-600 dark:text-rose-400">
-                          Coin Shortage
-                        </span>
-                        <span className="font-mono tabular-nums font-extrabold text-rose-600 dark:text-rose-400">
-                          {(confirmReward.costCoins - availableCoins).toLocaleString()} Coins needed
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
+                {/* Choose Payment Currency inside Confirmation Modal */}
+                {(() => {
+                  const modalCostXp = getRewardXpCost(confirmReward);
+                  const modalCostCoins = confirmReward.costCoins;
+                  const payingXp = modalPaymentMethod === 'xp';
+                  const requiredAmount = payingXp ? modalCostXp : modalCostCoins;
+                  const currentBalance = payingXp ? availableXp : availableCoins;
+                  const currencyUnit = payingXp ? 'XP' : 'Coins';
+                  const currencyFullLabel = payingXp ? 'XP' : 'SJ Coins';
+                  const canAffordNow = currentBalance >= requiredAmount;
 
-                {availableCoins < confirmReward.costCoins ? (
-                  <div className="mt-4 space-y-3">
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      You need{' '}
-                      <strong className="text-slate-900 dark:text-white">
-                        {(confirmReward.costCoins - availableCoins).toLocaleString()} more SJ Coins
-                      </strong>{' '}
-                      to unlock {confirmReward.name}. Complete quizzes and daily study missions to
-                      grow your coin balance!
-                    </p>
-                    <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmReward(null)}
-                        className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-semibold"
-                      >
-                        Close
-                      </button>
-                      {onNavigateMode && (
+                  return (
+                    <>
+                      <div className="mt-4 grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            setConfirmReward(null);
-                            onNavigateMode(AppMode.QUIZ);
-                          }}
-                          className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+                          disabled={isRedeeming}
+                          onClick={() => setModalPaymentMethod('xp')}
+                          className={`p-2.5 rounded-xl border text-left transition-colors ${
+                            payingXp
+                              ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-100'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-indigo-300'
+                          }`}
                         >
-                          <span>Earn Coins</span>
-                          <ArrowRight className="w-4 h-4" />
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold inline-flex items-center gap-1">
+                              <Zap className="w-3.5 h-3.5 text-indigo-500" />
+                              Use XP
+                            </span>
+                            {availableXp >= modalCostXp && (
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            )}
+                          </div>
+                          <p className="font-mono tabular-nums text-xs font-extrabold mt-1">
+                            {modalCostXp.toLocaleString()} XP
+                          </p>
+                          <p className="text-[11px] opacity-75 font-mono tabular-nums">
+                            Have: {availableXp.toLocaleString()}
+                          </p>
                         </button>
+
+                        <button
+                          type="button"
+                          disabled={isRedeeming}
+                          onClick={() => setModalPaymentMethod('coins')}
+                          className={`p-2.5 rounded-xl border text-left transition-colors ${
+                            !payingXp
+                              ? 'border-amber-500 bg-amber-50/80 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold inline-flex items-center gap-1">
+                              <Coins className="w-3.5 h-3.5 text-amber-500" />
+                              Use Coins
+                            </span>
+                            {availableCoins >= modalCostCoins && (
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            )}
+                          </div>
+                          <p className="font-mono tabular-nums text-xs font-extrabold mt-1">
+                            {modalCostCoins.toLocaleString()} Coins
+                          </p>
+                          <p className="text-[11px] opacity-75 font-mono tabular-nums">
+                            Have: {availableCoins.toLocaleString()}
+                          </p>
+                        </button>
+                      </div>
+
+                      {/* Balance Breakdown */}
+                      <div className="mt-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2.5 text-sm">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-600 dark:text-slate-400">
+                            Required {currencyFullLabel}
+                          </span>
+                          <span
+                            className={`font-mono tabular-nums font-bold ${
+                              payingXp
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {requiredAmount.toLocaleString()} {currencyUnit}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-600 dark:text-slate-400">
+                            Your Available {currencyUnit}
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                            {currentBalance.toLocaleString()} {currencyUnit}
+                          </span>
+                        </div>
+                        <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                          {canAffordNow ? (
+                            <>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                Balance After Purchase
+                              </span>
+                              <span className="font-mono tabular-nums font-extrabold text-emerald-600 dark:text-emerald-400">
+                                {(currentBalance - requiredAmount).toLocaleString()} {currencyUnit}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-semibold text-rose-600 dark:text-rose-400">
+                                {payingXp ? 'XP Shortage' : 'Coin Shortage'}
+                              </span>
+                              <span className="font-mono tabular-nums font-extrabold text-rose-600 dark:text-rose-400">
+                                {(requiredAmount - currentBalance).toLocaleString()} {currencyUnit} needed
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {payingXp && canAffordNow && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                          Your Level and Rank stay untouched when spending XP in the Rewards Store.
+                        </p>
                       )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-5 flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={isRedeeming}
-                      onClick={() => setConfirmReward(null)}
-                      className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isRedeeming}
-                      onClick={() => void handleConfirmRedemption()}
-                      className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                    >
-                      {isRedeeming ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                          <span>Redeeming...</span>
-                        </>
+
+                      {!canAffordNow ? (
+                        <div className="mt-4 space-y-3">
+                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            You need{' '}
+                            <strong className="text-slate-900 dark:text-white">
+                              {(requiredAmount - currentBalance).toLocaleString()} more{' '}
+                              {currencyFullLabel}
+                            </strong>{' '}
+                            to unlock {confirmReward.name}. Complete quizzes and daily study
+                            missions to earn more XP and Coins!
+                          </p>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReward(null)}
+                              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-semibold"
+                            >
+                              Close
+                            </button>
+                            {onNavigateMode && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmReward(null);
+                                  onNavigateMode(AppMode.QUIZ);
+                                }}
+                                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+                              >
+                                <span>Earn XP &amp; Coins</span>
+                                <ArrowRight className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       ) : (
-                        <>
-                          <Check className="w-4 h-4" />
-                          <span>Confirm Redemption</span>
-                        </>
+                        <div className="mt-5 flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            disabled={isRedeeming}
+                            onClick={() => setConfirmReward(null)}
+                            className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRedeeming}
+                            onClick={() => void handleConfirmRedemption()}
+                            className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                          >
+                            {isRedeeming ? (
+                              <>
+                                <RefreshCw className="w-4 h-4 animate-spin" />
+                                <span>Redeeming...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Check className="w-4 h-4" />
+                                <span>
+                                  {payingXp ? 'Confirm with XP' : 'Confirm with Coins'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       )}
-                    </button>
-                  </div>
-                )}
+                    </>
+                  );
+                })()}
               </div>
             </motion.div>
           </motion.div>
@@ -1317,9 +1562,15 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                 <p className="text-sm text-slate-600 dark:text-slate-300 mt-2">
                   Added to {userProfile?.name ? `${userProfile.name}’s` : 'your'} inventory. Updated
                   balance:{' '}
-                  <strong className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                    {availableCoins.toLocaleString()} SJ Coins
-                  </strong>
+                  {successModal.paymentMethod === 'xp' ? (
+                    <strong className="font-mono tabular-nums text-indigo-600 dark:text-indigo-400">
+                      {availableXp.toLocaleString()} XP
+                    </strong>
+                  ) : (
+                    <strong className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      {availableCoins.toLocaleString()} SJ Coins
+                    </strong>
+                  )}
                   .
                 </p>
               )}

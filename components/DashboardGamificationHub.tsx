@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   Award,
   BookOpen,
@@ -102,7 +101,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
   const todayKey = getLocalDateKey();
   const weekKey = getLocalWeekKey();
   const taskOwnerKey = profile?.uid || userProfile.uid || 'guest';
-  const aiTasksStorageKey = `sjtutor_ai_daily_tasks_${taskOwnerKey}_${adaptiveProfile.classNumber}_${todayKey}`;
+  const aiTasksStorageKey = `sjtutor_ai_daily_tasks_v2_${taskOwnerKey}_${adaptiveProfile.classNumber}_${todayKey}`;
   const syncedCompletedIds = useMemo(
     () => new Set<string>(profile?.completedAiTasks?.[todayKey] || []),
     [profile?.completedAiTasks, todayKey]
@@ -201,11 +200,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
             },
             {
               id: `ai_local_${todayKey}_2`,
-              title: `${recSubjects[1] || 'Science'} Concept Quiz`,
-              description: `Finish all questions in a ${recSubjects[1] || 'Science'} quiz to earn XP & Coins.`,
+              title: `${recSubjects[1] || 'Science'} Concept Summary`,
+              description: `Review a quick Class ${adaptiveProfile.classNumber} chapter summary in ${recSubjects[1] || 'Science'}.`,
               subject: recSubjects[1] || 'Science',
               chapter: adaptiveProfile.adaptiveChallenges[1]?.chapter || 'Key Principles',
-              mode: 'QUIZ',
+              mode: 'SUMMARY',
               difficulty: 'Medium',
               xpReward: config.quizCompleteXp || 15,
               coinReward: config.quizCompleteCoins || 5,
@@ -213,11 +212,11 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
             },
             {
               id: `ai_local_${todayKey}_3`,
-              title: `${recSubjects[2] || recSubjects[0] || 'English'} Revision Quiz`,
-              description: `Test your revision in ${recSubjects[2] || recSubjects[0] || 'English'} and complete the quiz for XP & Coins.`,
+              title: `${recSubjects[2] || recSubjects[0] || 'English'} AI Tutor Session`,
+              description: `Ask SJ Tutor AI to walk through key ${recSubjects[2] || recSubjects[0] || 'English'} concepts.`,
               subject: recSubjects[2] || recSubjects[0] || 'English',
               chapter: adaptiveProfile.adaptiveChallenges[2]?.chapter || 'Revision Practice',
-              mode: 'QUIZ',
+              mode: 'TUTOR',
               difficulty: 'Easy',
               xpReward: config.quizCompleteXp || 15,
               coinReward: config.quizCompleteCoins || 5,
@@ -262,8 +261,80 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     }
   };
 
+  const resolveTaskChallengeAction = (task: AIDailyTaskItem): {
+    label: string;
+    appMode: AppMode;
+    buttonClass: string;
+    badgeLabel: string;
+    isQuiz: boolean;
+  } => {
+    const rawMode = String(task.mode || '').toUpperCase();
+    const combinedText = `${task.title || ''} ${task.description || ''}`.toLowerCase();
+
+    if (rawMode === 'SUMMARY' || (!rawMode && /\bsummary|summarize|revision notes\b/.test(combinedText))) {
+      return {
+        label: 'Read Summary',
+        appMode: AppMode.SUMMARY,
+        buttonClass: 'bg-blue-600 hover:bg-blue-700 text-white',
+        badgeLabel: 'Summary Challenge',
+        isQuiz: false,
+      };
+    }
+    if (rawMode === 'TUTOR' || (!rawMode && /\btutor|doubt|explain|ask ai\b/.test(combinedText))) {
+      return {
+        label: 'Ask AI Tutor',
+        appMode: AppMode.TUTOR,
+        buttonClass: 'bg-violet-600 hover:bg-violet-700 text-white',
+        badgeLabel: 'AI Tutor Challenge',
+        isQuiz: false,
+      };
+    }
+    if (rawMode === 'HOMEWORK' || (!rawMode && /\bhomework|worksheet|numerical|solve problem\b/.test(combinedText))) {
+      return {
+        label: 'Solve Homework',
+        appMode: AppMode.HOMEWORK,
+        buttonClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+        badgeLabel: 'Homework Challenge',
+        isQuiz: false,
+      };
+    }
+    if (rawMode === 'NOTES' || (!rawMode && /\bnotes|schedule|flashcard\b/.test(combinedText))) {
+      return {
+        label: 'Open Notes',
+        appMode: AppMode.NOTES,
+        buttonClass: 'bg-sky-600 hover:bg-sky-700 text-white',
+        badgeLabel: 'Notes Challenge',
+        isQuiz: false,
+      };
+    }
+    if (rawMode === 'TIMER' || (!rawMode && /\btimer|pomodoro|focus session\b/.test(combinedText))) {
+      return {
+        label: 'Start Timer',
+        appMode: AppMode.TIMER,
+        buttonClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+        badgeLabel: 'Focus Challenge',
+        isQuiz: false,
+      };
+    }
+
+    return {
+      label: 'Start Quiz',
+      appMode: AppMode.QUIZ,
+      buttonClass: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+      badgeLabel: 'Quiz Challenge',
+      isQuiz: true,
+    };
+  };
+
   const handleLaunchAiDailyTask = (task: AIDailyTaskItem) => {
-    onQuickSubjectStudy(task.subject, AppMode.QUIZ, task.chapter, task.difficulty, task.id);
+    const action = resolveTaskChallengeAction(task);
+    onQuickSubjectStudy(
+      task.subject,
+      action.appMode,
+      task.chapter,
+      task.difficulty,
+      action.isQuiz ? task.id : undefined
+    );
   };
 
   const fallbackMissions = useMemo(
@@ -338,16 +409,81 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
     }
   };
 
-  const handleMissionAction = (targetType: string) => {
-    switch (targetType) {
+  const resolveMissionActionMeta = (mission: { targetType: string; title?: string; description?: string }) => {
+    const text = `${mission.title || ''} ${mission.description || ''}`.toLowerCase();
+    switch (mission.targetType) {
       case 'math_questions':
-        onQuickSubjectStudy('Mathematics', AppMode.QUIZ);
-        break;
+        return {
+          label: 'Practice Maths',
+          run: () => onQuickSubjectStudy('Mathematics', AppMode.QUIZ),
+        };
       case 'science_quiz':
-        onQuickSubjectStudy('Science', AppMode.QUIZ);
-        break;
-      default:
-        onNavigateMode(AppMode.QUIZ);
+        return {
+          label: 'Science Quiz',
+          run: () => onQuickSubjectStudy('Science', AppMode.QUIZ),
+        };
+      case 'high_accuracy_quiz':
+        return {
+          label: 'Accuracy Challenge',
+          run: () => onNavigateMode(AppMode.QUIZ),
+        };
+      case 'practice_questions':
+        return {
+          label: 'Solve Questions',
+          run: () => onNavigateMode(AppMode.QUIZ),
+        };
+      case 'tutor_session':
+      case 'ai_tutor':
+        return {
+          label: 'Ask AI Tutor',
+          run: () => onNavigateMode(AppMode.TUTOR),
+        };
+      case 'summary_read':
+      case 'chapter_summary':
+      case 'revision':
+        return {
+          label: 'Read Summary',
+          run: () => onNavigateMode(AppMode.SUMMARY),
+        };
+      case 'homework_solve':
+      case 'homework':
+        return {
+          label: 'Solve Homework',
+          run: () => onNavigateMode(AppMode.HOMEWORK),
+        };
+      case 'study_timer':
+      case 'focus_minutes':
+        return {
+          label: 'Start Timer',
+          run: () => onNavigateMode(AppMode.TIMER),
+        };
+      case 'notes_review':
+      case 'notes':
+        return {
+          label: 'Open Notes',
+          run: () => onNavigateMode(AppMode.NOTES),
+        };
+      default: {
+        if (/\bsummary|summarize\b/.test(text)) {
+          return { label: 'Read Summary', run: () => onNavigateMode(AppMode.SUMMARY) };
+        }
+        if (/\btutor|doubt\b/.test(text)) {
+          return { label: 'Ask AI Tutor', run: () => onNavigateMode(AppMode.TUTOR) };
+        }
+        if (/\bhomework\b/.test(text)) {
+          return { label: 'Solve Homework', run: () => onNavigateMode(AppMode.HOMEWORK) };
+        }
+        if (/\bnotes|schedule\b/.test(text)) {
+          return { label: 'Open Notes', run: () => onNavigateMode(AppMode.NOTES) };
+        }
+        if (/\btimer|focus\b/.test(text)) {
+          return { label: 'Start Timer', run: () => onNavigateMode(AppMode.TIMER) };
+        }
+        return {
+          label: 'Take Quiz',
+          run: () => onNavigateMode(AppMode.QUIZ),
+        };
+      }
     }
   };
 
@@ -460,11 +596,9 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                     </span>
                   </div>
                   <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${Math.max(4, levelInfo.progressPercent)}%` }}
-                      transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-                      className={`h-full rounded-full bg-gradient-to-r ${accentBarGradient}`}
+                    <div
+                      style={{ width: `${Math.max(4, levelInfo.progressPercent)}%` }}
+                      className={`h-full rounded-full transition-[width] duration-500 ease-out bg-gradient-to-r ${accentBarGradient}`}
                     />
                   </div>
                 </div>
@@ -676,17 +810,17 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
               </div>
             ) : (
               <div className="space-y-3">
-                {/* AI-Generated Daily Quiz Tasks (XP & Coins awarded only upon completing the quiz) */}
+                {/* AI-Generated Daily Learning Tasks (each task routes to its matching study challenge) */}
                 {missionTab === 'daily' && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 px-0.5">
                       <span className="flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5" />
-                        AI Daily Quiz Tasks (Class {adaptiveProfile.classNumber})
+                        AI Daily Learning Tasks (Class {adaptiveProfile.classNumber})
                       </span>
                       <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
                         {unclaimedAiDailyTasks.length > 0
-                          ? `${unclaimedAiDailyTasks.length} Quiz ${unclaimedAiDailyTasks.length === 1 ? 'Task' : 'Tasks'}`
+                          ? `${unclaimedAiDailyTasks.length} ${unclaimedAiDailyTasks.length === 1 ? 'Challenge' : 'Challenges'}`
                           : 'All Completed Today'}
                       </span>
                     </div>
@@ -694,6 +828,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                       unclaimedAiDailyTasks.map((task) => {
                         const displayXp = config.quizCompleteXp || task.xpReward || 15;
                         const displayCoins = config.quizCompleteCoins || task.coinReward || 5;
+                        const taskAction = resolveTaskChallengeAction(task);
                         return (
                           <div
                             key={task.id}
@@ -714,15 +849,23 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                                   <span className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-sans text-[10px]">
                                     {task.subject}
                                   </span>
-                                  <span className="text-indigo-600 dark:text-indigo-400">
-                                    +{displayXp} XP
-                                  </span>
-                                  <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                                    <Coins className="w-3 h-3" />+{displayCoins} Coins
-                                  </span>
-                                  <span className="text-[10px] font-sans font-medium text-slate-500 dark:text-slate-400">
-                                    on quiz completion
-                                  </span>
+                                  {taskAction.isQuiz ? (
+                                    <>
+                                      <span className="text-indigo-600 dark:text-indigo-400">
+                                        +{displayXp} XP
+                                      </span>
+                                      <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
+                                        <Coins className="w-3 h-3" />+{displayCoins} Coins
+                                      </span>
+                                      <span className="text-[10px] font-sans font-medium text-slate-500 dark:text-slate-400">
+                                        on quiz completion
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <span className="text-[10px] font-sans font-semibold text-indigo-600 dark:text-indigo-400">
+                                      {taskAction.badgeLabel}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 
@@ -730,9 +873,9 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                                 <button
                                   type="button"
                                   onClick={() => handleLaunchAiDailyTask(task)}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer"
+                                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${taskAction.buttonClass}`}
                                 >
-                                  <span>Start Quiz</span>
+                                  <span>{taskAction.label}</span>
                                   <ChevronRight className="w-3 h-3" />
                                 </button>
                               </div>
@@ -746,8 +889,8 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
                             {completedAiTasksCount > 0
-                              ? `All ${completedAiTasksCount} AI Daily Quiz ${completedAiTasksCount === 1 ? 'Task' : 'Tasks'} completed!`
-                              : 'Ready for a fresh set of Class ' + adaptiveProfile.classNumber + ' AI quiz tasks.'}
+                              ? `All ${completedAiTasksCount} AI Daily ${completedAiTasksCount === 1 ? 'Task' : 'Tasks'} completed!`
+                              : 'Ready for a fresh set of Class ' + adaptiveProfile.classNumber + ' AI learning tasks.'}
                           </p>
                         </div>
                         <button
@@ -769,6 +912,7 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                     100,
                     Math.round((mission.currentCount / Math.max(1, mission.targetCount)) * 100)
                   );
+                  const missionAction = resolveMissionActionMeta(mission);
                   return (
                     <div
                       key={mission.id}
@@ -798,10 +942,10 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
                         {!mission.completed ? (
                           <button
                             type="button"
-                            onClick={() => handleMissionAction(mission.targetType)}
+                            onClick={missionAction.run}
                             className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-[11px] font-bold text-indigo-600 dark:text-indigo-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            Start
+                            {missionAction.label}
                           </button>
                         ) : (
                           <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
@@ -877,42 +1021,59 @@ export const DashboardGamificationHub: React.FC<DashboardGamificationHubProps> =
 
             {/* Class-Adaptive Quick Challenges */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {(adaptiveProfile.adaptiveChallenges || []).slice(0, 4).map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() =>
-                    onQuickSubjectStudy(
-                      ch.subject,
-                      ch.mode === 'SUMMARY'
-                        ? AppMode.SUMMARY
-                        : ch.mode === 'TUTOR'
-                        ? AppMode.TUTOR
-                        : ch.mode === 'HOMEWORK'
-                        ? AppMode.HOMEWORK
-                        : AppMode.QUIZ,
-                      ch.chapter,
-                      ch.difficulty
-                    )
-                  }
-                  className="text-left p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {ch.title}
-                    </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 shrink-0" />
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-                    {ch.description}
-                  </p>
-                  <div className="mt-2 flex items-center gap-2 text-[10px] font-bold">
-                    <span className="text-indigo-600 dark:text-indigo-400">{ch.subject}</span>
-                    <span className="text-slate-300 dark:text-slate-600">•</span>
-                    <span className="text-slate-500 dark:text-slate-400">{ch.difficulty}</span>
-                  </div>
-                </button>
-              ))}
+              {(adaptiveProfile.adaptiveChallenges || []).slice(0, 4).map((ch) => {
+                const actionLabel =
+                  ch.mode === 'SUMMARY'
+                    ? 'Read Summary'
+                    : ch.mode === 'TUTOR'
+                    ? 'Ask AI Tutor'
+                    : ch.mode === 'HOMEWORK'
+                    ? 'Solve Homework'
+                    : 'Start Quiz';
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() =>
+                      onQuickSubjectStudy(
+                        ch.subject,
+                        ch.mode === 'SUMMARY'
+                          ? AppMode.SUMMARY
+                          : ch.mode === 'TUTOR'
+                          ? AppMode.TUTOR
+                          : ch.mode === 'HOMEWORK'
+                          ? AppMode.HOMEWORK
+                          : AppMode.QUIZ,
+                        ch.chapter,
+                        ch.difficulty
+                      )
+                    }
+                    className="text-left p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer group flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {ch.title}
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 shrink-0" />
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                        {ch.description}
+                      </p>
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px] font-bold">
+                      <div className="flex items-center gap-1.5 min-w-0 truncate">
+                        <span className="text-indigo-600 dark:text-indigo-400 truncate">{ch.subject}</span>
+                        <span className="text-slate-300 dark:text-slate-600">•</span>
+                        <span className="text-slate-500 dark:text-slate-400">{ch.difficulty}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 whitespace-nowrap shrink-0">
+                        {actionLabel}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Optional AI Adaptive Recommendations Output */}

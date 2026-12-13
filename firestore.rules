@@ -66,6 +66,9 @@ service cloud.firestore {
           request.resource.data.uid == userId &&
           request.resource.data.balance is int &&
           request.resource.data.balance >= 0 &&
+          (!('xpBalance' in request.resource.data) || (request.resource.data.xpBalance is int && request.resource.data.xpBalance >= 0)) &&
+          (!('totalXpEarned' in request.resource.data) || (request.resource.data.totalXpEarned is int && request.resource.data.totalXpEarned >= 0)) &&
+          (!('totalXpSpent' in request.resource.data) || (request.resource.data.totalXpSpent is int && request.resource.data.totalXpSpent >= 0)) &&
           request.resource.data.updatedAt is int
         );
         allow delete: if isAdmin();
@@ -98,12 +101,7 @@ service cloud.firestore {
         allow create: if isAdmin() || (
           canAccessOwnGamification(userId) &&
           isValidId(redemptionId) &&
-          request.resource.data.uid == userId &&
-          request.resource.data.rewardId is string &&
-          request.resource.data.coinsSpent is int &&
-          request.resource.data.coinsSpent > 0 &&
-          request.resource.data.coinsSpent <= 5000 &&
-          request.resource.data.redeemedAt is int
+          isValidRedemptionCreate(userId)
         );
         allow update: if isAdmin() || (
           canAccessOwnGamification(userId) &&
@@ -111,6 +109,7 @@ service cloud.firestore {
           resource.data.uid == userId &&
           request.resource.data.uid == userId &&
           request.resource.data.coinsSpent == resource.data.coinsSpent &&
+          (!('xpSpent' in resource.data) || request.resource.data.xpSpent == resource.data.xpSpent) &&
           request.resource.data.rewardId == resource.data.rewardId
         );
         allow delete: if isAdmin();
@@ -244,8 +243,25 @@ service cloud.firestore {
     function isMonotonicGamificationUpdate() {
       let prev = resource.data;
       let next = request.resource.data;
-      return (!('totalXP' in prev) || (next.totalXP >= prev.totalXP && (next.totalXP - prev.totalXP) <= 5000)) &&
+      return (!('totalXP' in prev) || (next.totalXP >= 0 && (next.totalXP - prev.totalXP) <= 5000 && (prev.totalXP - next.totalXP) <= 5000)) &&
+             (!('totalXpEarned' in prev) || !('totalXpEarned' in next) || (next.totalXpEarned >= prev.totalXpEarned && (next.totalXpEarned - prev.totalXpEarned) <= 5000)) &&
+             (!('totalXpSpent' in prev) || !('totalXpSpent' in next) || next.totalXpSpent >= prev.totalXpSpent) &&
              (!('currentLevel' in prev) || next.currentLevel >= prev.currentLevel);
+    }
+
+    function isValidRedemptionCreate(userId) {
+      let data = request.resource.data;
+      return data.uid == userId &&
+             data.rewardId is string &&
+             data.rewardId.size() > 0 &&
+             data.rewardId.size() <= 120 &&
+             data.coinsSpent is int &&
+             data.coinsSpent >= 0 &&
+             data.coinsSpent <= 5000 &&
+             (!('xpSpent' in data) || (data.xpSpent is int && data.xpSpent >= 0 && data.xpSpent <= 5000)) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['coins', 'xp']) &&
+             (data.coinsSpent > 0 || ('xpSpent' in data && data.xpSpent > 0)) &&
+             data.redeemedAt is int;
     }
 
     function isValidTransactionCreate(userId) {
@@ -254,7 +270,7 @@ service cloud.firestore {
              data.id is string &&
              data.activityType is string &&
              data.xpDelta is int &&
-             data.xpDelta >= 0 &&
+             data.xpDelta >= -5000 &&
              data.xpDelta <= 500 &&
              data.coinsDelta is int &&
              data.coinsDelta >= -5000 &&
@@ -342,14 +358,19 @@ service cloud.firestore {
       // Rewards Store Redemptions History
       match /redemptions/{redemptionId} {
         allow read: if canAccessOwnGamification(userId);
-        allow create, update: if isAdmin() || (
+        allow create: if isAdmin() || (
           canAccessOwnGamification(userId) &&
           isValidId(redemptionId) &&
+          isValidRedemptionCreate(userId)
+        );
+        allow update: if isAdmin() || (
+          canAccessOwnGamification(userId) &&
+          isValidId(redemptionId) &&
+          resource.data.uid == userId &&
           request.resource.data.uid == userId &&
-          request.resource.data.rewardId is string &&
-          request.resource.data.coinsSpent is int &&
-          request.resource.data.coinsSpent > 0 &&
-          request.resource.data.redeemedAt is int
+          request.resource.data.coinsSpent == resource.data.coinsSpent &&
+          (!('xpSpent' in resource.data) || request.resource.data.xpSpent == resource.data.xpSpent) &&
+          request.resource.data.rewardId == resource.data.rewardId
         );
         allow delete: if isAdmin();
       }

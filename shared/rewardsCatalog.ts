@@ -34,6 +34,8 @@ export type RewardSlot =
 
 export type RewardKind = 'permanent' | 'consumable';
 
+export type RewardPaymentMethod = 'coins' | 'xp';
+
 export interface RewardCategoryMeta {
   id: RewardCategoryId;
   label: string;
@@ -93,6 +95,7 @@ export interface StoreRewardItem {
   slot: RewardSlot;
   kind: RewardKind;
   costCoins: number;
+  costXp?: number;
   description: string;
   shortBenefit: string;
   rarity: BadgeRarity;
@@ -139,7 +142,9 @@ export interface RewardRedemptionRecord {
   category: RewardCategoryId;
   slot: RewardSlot;
   kind: RewardKind;
+  paymentMethod?: RewardPaymentMethod;
   coinsSpent: number;
+  xpSpent?: number;
   redeemedAt: number;
   transactionStatus: 'completed' | 'failed';
   activationStatus: 'ready' | 'equipped' | 'active' | 'used' | 'expired';
@@ -484,6 +489,16 @@ export const STORE_REWARDS_CATALOG: StoreRewardItem[] = [
 
 export function getStoreRewardById(rewardId: string): StoreRewardItem | undefined {
   return STORE_REWARDS_CATALOG.find((item) => item.id === rewardId);
+}
+
+/**
+ * Authoritative XP price for any SJ Rewards Store item.
+ * Defaults to a clean 1:1 ratio with costCoins when costXp is not overridden.
+ */
+export function getRewardXpCost(reward: StoreRewardItem): number {
+  return typeof reward.costXp === 'number' && reward.costXp > 0
+    ? Math.floor(reward.costXp)
+    : reward.costCoins;
 }
 
 /**

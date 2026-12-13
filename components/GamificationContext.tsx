@@ -63,6 +63,7 @@ import {
   updateLeaderboardPrivacy,
 } from '../services/gamificationService';
 import {
+  RewardPaymentMethod,
   RewardRedemptionRecord,
   RewardSlot,
   STORE_REWARDS_CATALOG,
@@ -138,7 +139,10 @@ interface GamificationContextValue {
   ) => Promise<ClientLearningEventResponse | null>;
   purchaseCosmetic: (itemId: string) => Promise<{ success: boolean; message: string }>;
   equipCosmetic: (category: CosmeticCategory, itemId: string | null) => Promise<void>;
-  redeemReward: (rewardId: string) => Promise<ClientRewardRedemptionResponse>;
+  redeemReward: (
+    rewardId: string,
+    paymentMethod?: RewardPaymentMethod
+  ) => Promise<ClientRewardRedemptionResponse>;
   equipReward: (slot: RewardSlot, rewardId: string | null, avatarVariant?: string) => Promise<void>;
   activateReward: (
     inventoryItemId: string
@@ -283,11 +287,16 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const board = identity.board || snap?.board || prev?.board || 'CBSE';
       const dateKey = getLocalDateKey();
       const weekKey = getLocalWeekKey();
-      const totalXP = Math.max(
-        0,
-        Math.floor(Number(snap?.totalXP || 0)),
-        Math.floor(Number(prev?.totalXP || 0))
-      );
+      const snapXpAvail = Math.max(0, Math.floor(Number(snap?.totalXP || 0)));
+      const prevXpAvail = Math.max(0, Math.floor(Number(prev?.totalXP || 0)));
+      const snapXpSpent = Math.max(0, Math.floor(Number(snap?.totalXpSpent || 0)));
+      const prevXpSpent = Math.max(0, Math.floor(Number(prev?.totalXpSpent || 0)));
+      const snapXpEarned = Math.max(Math.floor(Number(snap?.totalXpEarned || 0)), snapXpAvail + snapXpSpent);
+      const prevXpEarned = Math.max(Math.floor(Number(prev?.totalXpEarned || 0)), prevXpAvail + prevXpSpent);
+      const totalXpEarned = Math.max(snapXpEarned, prevXpEarned);
+      const totalXpSpent = Math.max(snapXpSpent, prevXpSpent);
+      const totalXP = Math.max(0, totalXpEarned - totalXpSpent);
+
       const snapAvail = Math.max(0, Math.floor(Number(snap?.availableCoins || 0)));
       const prevAvail = Math.max(0, Math.floor(Number(prev?.availableCoins || 0)));
       const snapRedeemed = Math.max(0, Math.floor(Number(snap?.totalCoinsRedeemed || 0)));
@@ -297,7 +306,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const totalCoinsEarned = Math.max(snapEarned, prevEarned);
       const totalCoinsRedeemed = Math.max(snapRedeemed, prevRedeemed);
       const availableCoins = Math.max(0, totalCoinsEarned - totalCoinsRedeemed);
-      const level = calculateLevelProgress(totalXP);
+      const level = calculateLevelProgress(totalXpEarned);
 
       const expectedMissions = buildMissionsForStudent(classNum, dateKey, weekKey, config);
       const mergedMissionMap = new Map<string, MissionProgressItem>();
@@ -374,6 +383,8 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         classNumber: classNum,
         board,
         totalXP,
+        totalXpEarned,
+        totalXpSpent,
         availableCoins,
         totalCoinsEarned,
         totalCoinsRedeemed,
@@ -787,17 +798,23 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const totalCoinsDelta = coinsAwarded + missionBonusCoins;
         const previousLevel = baseProfile.currentLevel;
         const nextTotalXP = baseProfile.totalXP + totalXpDelta;
+        const nextTotalXpEarned =
+          Math.max(
+            baseProfile.totalXpEarned || 0,
+            baseProfile.totalXP + (baseProfile.totalXpSpent || 0)
+          ) + totalXpDelta;
         const nextCoins = baseProfile.availableCoins + totalCoinsDelta;
         const nextTotalEarned =
           Math.max(
             baseProfile.totalCoinsEarned || 0,
             baseProfile.availableCoins + (baseProfile.totalCoinsRedeemed || 0)
           ) + totalCoinsDelta;
-        const nextLevelInfo = calculateLevelProgress(nextTotalXP);
+        const nextLevelInfo = calculateLevelProgress(nextTotalXpEarned);
 
         const nextProfile: GamificationProfileState = {
           ...baseProfile,
           totalXP: nextTotalXP,
+          totalXpEarned: nextTotalXpEarned,
           availableCoins: nextCoins,
           totalCoinsEarned: nextTotalEarned,
           currentLevel: nextLevelInfo.level,
@@ -896,7 +913,10 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const redeemReward = useCallback(
-    async (rewardId: string): Promise<ClientRewardRedemptionResponse> => {
+    async (
+      rewardId: string,
+      paymentMethod: RewardPaymentMethod = 'coins'
+    ): Promise<ClientRewardRedemptionResponse> => {
       const uid = identityRef.current?.uid || auth?.currentUser?.uid;
       if (!uid) {
         throw new Error('Please sign in to redeem SJ Rewards.');
@@ -906,7 +926,8 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         uid,
         rewardId,
         idempotencyKey,
-        profileRef.current || undefined
+        profileRef.current || undefined,
+        paymentMethod
       );
       if (res.profile) {
         profileRef.current = res.profile;
@@ -989,8 +1010,8 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const levelInfo = useMemo(
-    () => calculateLevelProgress(profile?.totalXP || 0),
-    [profile?.totalXP]
+    () => calculateLevelProgress(Math.max(profile?.totalXpEarned || 0, profile?.totalXP || 0)),
+    [profile?.totalXpEarned, profile?.totalXP]
   );
 
   const adaptiveProfile = useMemo(

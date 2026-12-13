@@ -24,6 +24,8 @@
         "classNumber": { "type": "integer" },
         "board": { "type": "string" },
         "totalXP": { "type": "integer" },
+        "totalXpEarned": { "type": "integer" },
+        "totalXpSpent": { "type": "integer" },
         "availableCoins": { "type": "integer" },
         "totalCoinsEarned": { "type": "integer" },
         "totalCoinsRedeemed": { "type": "integer" },
@@ -111,20 +113,23 @@
     },
     "Wallet": {
       "title": "Wallet",
-      "description": "Student SJ Coin wallet ledger summary synced with gamification profile.",
+      "description": "Student SJ Coin and spendable XP wallet ledger summary synced with gamification profile.",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
         "balance": { "type": "integer" },
         "totalCoinsEarned": { "type": "integer" },
         "totalCoinsRedeemed": { "type": "integer" },
+        "xpBalance": { "type": "integer" },
+        "totalXpEarned": { "type": "integer" },
+        "totalXpSpent": { "type": "integer" },
         "updatedAt": { "type": "integer" }
       },
       "required": ["uid", "balance", "updatedAt"]
     },
     "RewardRedemption": {
       "title": "RewardRedemption",
-      "description": "Verified redemption transaction created when a student spends SJ Coins in the Rewards Store.",
+      "description": "Verified redemption transaction created when a student spends SJ Coins or XP in the Rewards Store.",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -132,7 +137,9 @@
         "uid": { "type": "string" },
         "rewardId": { "type": "string" },
         "rewardName": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["coins", "xp"] },
         "coinsSpent": { "type": "integer" },
+        "xpSpent": { "type": "integer" },
         "redeemedAt": { "type": "integer" },
         "transactionStatus": { "type": "string" },
         "activationStatus": { "type": "string" }

@@ -407,7 +407,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
             ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto', bottom: 'auto' }
             : {}
         }
-        className={`fixed ${!position ? 'bottom-[74px] right-3 md:bottom-6 md:right-6' : ''} z-30 select-none touch-none max-w-[88px]`}
+        className={`fixed ${!position ? 'bottom-[76px] right-3 md:bottom-4 md:right-4' : ''} z-30 select-none touch-none max-w-[80px]`}
       >
         <div className="relative group flex flex-col items-center">
           {/* Floating Hover Card with 24-Hour Progress Bar (anchored right so it never clips off-screen) */}
@@ -425,7 +425,7 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
               {/* Mini visual progress bar */}
               <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/60 mb-1.5">
                 <div 
-                  className={`h-full rounded-full transition-all duration-500 ${
+                  className={`h-full rounded-full transition-[width] duration-500 ${
                     cycleProgress.canClaim
                       ? 'bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400'
                       : 'bg-gradient-to-r from-sky-400 via-amber-400 to-emerald-400'
@@ -455,17 +455,17 @@ export const FloatingStreakWidget: React.FC<FloatingStreakWidgetProps> = ({
             role="button"
             tabIndex={0}
             title={`${userTier.emoji} ${currentStreak} Day Streak (${userTier.name}) • 24h Progress: ${cycleProgress.progressPercent}% (${cycleProgress.formattedRemaining}) • Drag to move, Click to view Streak Hub`}
-            className={`relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-tr ${userTier.gradient} text-white shadow-xl ${userTier.glowColor} hover:shadow-2xl border-2 ${userTier.borderColor} backdrop-blur-md transition-all ${
+            className={`relative flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr ${userTier.gradient} text-white shadow-xl ${userTier.glowColor} hover:shadow-2xl border-2 ${userTier.borderColor} transition-transform ${
               isDraggingActive 
                 ? 'cursor-grabbing scale-110 shadow-2xl' 
                 : isNewlyAchievedPulse
-                ? `cursor-grab scale-105 ring-4 ${userTier.ringColor} ring-offset-2 ring-offset-slate-900 animate-pulse shadow-2xl`
+                ? `cursor-grab scale-105 ring-4 ${userTier.ringColor} ring-offset-2 ring-offset-slate-900 shadow-2xl`
                 : 'cursor-grab hover:scale-105 active:scale-95'
             }`}
           >
             {/* 24-Hour Circular SVG Progress Ring (pixel-centered around badge) */}
             <svg 
-              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[66px] h-[66px] -rotate-90 pointer-events-none overflow-visible z-10"
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[58px] h-[58px] -rotate-90 pointer-events-none overflow-visible z-10"
               viewBox="0 0 68 68"
             >
               <defs>

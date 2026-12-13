@@ -38,8 +38,10 @@ import {
 } from '../shared/gamificationConfig';
 import {
   EXCLUSIVE_AVATAR_VARIANTS,
+  getRewardXpCost,
   getStoreRewardById,
   isRewardCurrentlyAvailable,
+  RewardPaymentMethod,
   RewardRedemptionRecord,
   RewardSlot,
   StudentInventoryItem,
@@ -128,7 +130,7 @@ export interface AIDailyTaskItem {
   description: string;
   subject: string;
   chapter: string;
-  mode: 'QUIZ' | 'SUMMARY' | 'TUTOR' | 'NOTES';
+  mode: 'QUIZ' | 'SUMMARY' | 'TUTOR' | 'HOMEWORK' | 'NOTES' | 'TIMER';
   difficulty: 'Easy' | 'Medium' | 'Hard';
   xpReward: number;
   coinReward: number;
@@ -239,6 +241,8 @@ function extractUserDocGamificationFields(
   if (!userData) return undefined;
   const hasAny =
     typeof userData.totalXP === 'number' ||
+    typeof userData.totalXpEarned === 'number' ||
+    typeof userData.totalXpSpent === 'number' ||
     typeof userData.availableCoins === 'number' ||
     typeof userData.totalCoinsEarned === 'number' ||
     typeof userData.totalCoinsRedeemed === 'number' ||
@@ -246,6 +250,14 @@ function extractUserDocGamificationFields(
   if (!hasAny) return undefined;
   return {
     totalXP: typeof userData.totalXP === 'number' ? Math.max(0, Math.floor(userData.totalXP)) : undefined,
+    totalXpEarned:
+      typeof userData.totalXpEarned === 'number'
+        ? Math.max(0, Math.floor(userData.totalXpEarned))
+        : undefined,
+    totalXpSpent:
+      typeof userData.totalXpSpent === 'number'
+        ? Math.max(0, Math.floor(userData.totalXpSpent))
+        : undefined,
     availableCoins:
       typeof userData.availableCoins === 'number'
         ? Math.max(0, Math.floor(userData.availableCoins))
@@ -410,6 +422,12 @@ export async function saveGamificationStateToFirestore(
 
   try {
     const profileRef = doc(db, 'gamification', profile.uid);
+    const totalXpSpent = Math.max(0, Math.floor(profile.totalXpSpent || 0));
+    const totalXP = Math.max(0, Math.floor(profile.totalXP || 0));
+    const totalXpEarned = Math.max(
+      totalXP + totalXpSpent,
+      Math.floor(profile.totalXpEarned || 0)
+    );
     const totalCoinsRedeemed = Math.max(0, Math.floor(profile.totalCoinsRedeemed || 0));
     const availableCoins = Math.max(0, Math.floor(profile.availableCoins || 0));
     const totalCoinsEarned = Math.max(
@@ -421,7 +439,9 @@ export async function saveGamificationStateToFirestore(
       displayName: profile.displayName,
       classNumber: profile.classNumber,
       board: profile.board,
-      totalXP: Math.max(0, Math.floor(profile.totalXP || 0)),
+      totalXP,
+      totalXpEarned,
+      totalXpSpent,
       availableCoins,
       totalCoinsEarned,
       totalCoinsRedeemed,
@@ -463,6 +483,8 @@ export async function saveGamificationStateToFirestore(
         doc(db, 'users', profile.uid),
         {
           totalXP: firestoreProfilePayload.totalXP,
+          totalXpEarned: firestoreProfilePayload.totalXpEarned,
+          totalXpSpent: firestoreProfilePayload.totalXpSpent,
           availableCoins: firestoreProfilePayload.availableCoins,
           totalCoinsEarned: firestoreProfilePayload.totalCoinsEarned,
           totalCoinsRedeemed: firestoreProfilePayload.totalCoinsRedeemed,
@@ -486,6 +508,9 @@ export async function saveGamificationStateToFirestore(
           balance: firestoreProfilePayload.availableCoins,
           totalCoinsEarned: firestoreProfilePayload.totalCoinsEarned,
           totalCoinsRedeemed: firestoreProfilePayload.totalCoinsRedeemed,
+          xpBalance: firestoreProfilePayload.totalXP,
+          totalXpEarned: firestoreProfilePayload.totalXpEarned,
+          totalXpSpent: firestoreProfilePayload.totalXpSpent,
           updatedAt: firestoreProfilePayload.updatedAt,
         },
         { merge: true }
@@ -569,7 +594,7 @@ export async function saveGamificationStateToFirestore(
             displayName: profile.displayName,
             classNumber: profile.classNumber,
             board: profile.board,
-            totalXP: firestoreProfilePayload.totalXP,
+            totalXP: firestoreProfilePayload.totalXpEarned,
             currentLevel: firestoreProfilePayload.currentLevel,
             currentRank: firestoreProfilePayload.currentRank,
             quizzesCompleted: firestoreProfilePayload.totalQuizzesCompleted,
@@ -630,6 +655,17 @@ function pickHigherSnapshot(
     }
   }
 
+  // Reconcile XP using monotonic earned & spent counters so XP redemptions NEVER revert!
+  const rXpSpent = Math.max(0, Math.floor(Number(remote.totalXpSpent || 0)));
+  const lXpSpent = Math.max(0, Math.floor(Number(local.totalXpSpent || 0)));
+  const rXpAvail = Math.max(0, Math.floor(Number(remote.totalXP || 0)));
+  const lXpAvail = Math.max(0, Math.floor(Number(local.totalXP || 0)));
+  const rXpEarned = Math.max(Math.floor(Number(remote.totalXpEarned || 0)), rXpAvail + rXpSpent);
+  const lXpEarned = Math.max(Math.floor(Number(local.totalXpEarned || 0)), lXpAvail + lXpSpent);
+  const totalXpEarned = Math.max(rXpEarned, lXpEarned);
+  const totalXpSpent = Math.max(rXpSpent, lXpSpent);
+  const totalXP = Math.max(0, totalXpEarned - totalXpSpent);
+
   // Reconcile coins using monotonic earned & redeemed counters so coin redemptions NEVER revert!
   const rRedeemed = Math.max(0, Math.floor(Number(remote.totalCoinsRedeemed || 0)));
   const lRedeemed = Math.max(0, Math.floor(Number(local.totalCoinsRedeemed || 0)));
@@ -674,7 +710,9 @@ function pickHigherSnapshot(
   return {
     ...local,
     ...remote,
-    totalXP: Math.max(Number(remote.totalXP || 0), Number(local.totalXP || 0)),
+    totalXP,
+    totalXpEarned,
+    totalXpSpent,
     availableCoins,
     totalCoinsEarned,
     totalCoinsRedeemed,
@@ -869,8 +907,10 @@ export async function redeemStoreRewardItem(
   uid: string,
   rewardId: string,
   idempotencyKey: string,
-  localProfile?: Partial<GamificationProfileState>
+  localProfile?: Partial<GamificationProfileState>,
+  paymentMethod: RewardPaymentMethod = 'coins'
 ): Promise<ClientRewardRedemptionResponse> {
+  const method: RewardPaymentMethod = paymentMethod === 'xp' ? 'xp' : 'coins';
   const remoteSnapshot = await readFirestoreGamificationSnapshot(uid);
   const existingSnapshot = pickHigherSnapshot(remoteSnapshot, localProfile);
 
@@ -885,6 +925,7 @@ export async function redeemStoreRewardItem(
           rewardId,
           idempotencyKey,
           existingSnapshot,
+          paymentMethod: method,
         },
       }
     );
@@ -918,6 +959,9 @@ export async function redeemStoreRewardItem(
       throw new Error(`${reward.name} is no longer available.`);
     }
 
+    const costXp = getRewardXpCost(reward);
+    const costCoins = reward.costCoins;
+
     const gamifRef = doc(db, 'gamification', uid);
     const result = await runTransaction(db, async (tx) => {
       const snap = await tx.get(gamifRef);
@@ -942,16 +986,43 @@ export async function redeemStoreRewardItem(
       }
 
       const currentCoins = Math.max(0, Math.floor(Number(base.availableCoins || 0)));
-      if (currentCoins < reward.costCoins) {
-        const shortage = reward.costCoins - currentCoins;
-        throw new Error(
-          `You need ${shortage} more SJ Coins to redeem ${reward.name}. Complete quizzes and study missions to earn more!`
-        );
+      const currentRedeemedCoins = Math.max(0, Math.floor(Number(base.totalCoinsRedeemed || 0)));
+      let nextAvailable = currentCoins;
+      let nextRedeemed = currentRedeemedCoins;
+      let nextEarned = Math.max(
+        currentCoins + currentRedeemedCoins,
+        Math.floor(Number(base.totalCoinsEarned || 0))
+      );
+
+      const currentXp = Math.max(0, Math.floor(Number(base.totalXP || 0)));
+      const currentXpSpent = Math.max(0, Math.floor(Number(base.totalXpSpent || 0)));
+      let nextXp = currentXp;
+      let nextXpSpent = currentXpSpent;
+      const nextXpEarned = Math.max(
+        currentXp + currentXpSpent,
+        Math.floor(Number(base.totalXpEarned || 0))
+      );
+
+      if (method === 'xp') {
+        if (currentXp < costXp) {
+          const shortage = costXp - currentXp;
+          throw new Error(
+            `You need ${shortage} more XP to redeem ${reward.name}. Complete quizzes and study missions to earn more XP!`
+          );
+        }
+        nextXp = currentXp - costXp;
+        nextXpSpent = currentXpSpent + costXp;
+      } else {
+        if (currentCoins < costCoins) {
+          const shortage = costCoins - currentCoins;
+          throw new Error(
+            `You need ${shortage} more SJ Coins to redeem ${reward.name}. Complete quizzes and study missions to earn more!`
+          );
+        }
+        nextAvailable = currentCoins - costCoins;
+        nextRedeemed = currentRedeemedCoins + costCoins;
       }
 
-      const nextRedeemed = Math.max(0, Math.floor(Number(base.totalCoinsRedeemed || 0))) + reward.costCoins;
-      let nextAvailable = currentCoins - reward.costCoins;
-      let nextEarned = Math.max(currentCoins + Math.max(0, Math.floor(Number(base.totalCoinsRedeemed || 0))), Math.floor(Number(base.totalCoinsEarned || 0)));
       const nextDoubleXpUntil = Number(base.activeDoubleXpUntil || 0);
       let mysteryOutcome: ClientRewardRedemptionResponse['mysteryOutcome'] | undefined;
       let activationStatus: RewardRedemptionRecord['activationStatus'] = 'ready';
@@ -1032,7 +1103,9 @@ export async function redeemStoreRewardItem(
         category: reward.category,
         slot: reward.slot,
         kind: reward.kind,
-        coinsSpent: reward.costCoins,
+        paymentMethod: method,
+        coinsSpent: method === 'coins' ? costCoins : 0,
+        xpSpent: method === 'xp' ? costXp : 0,
         redeemedAt: now,
         transactionStatus: 'completed',
         activationStatus,
@@ -1046,16 +1119,23 @@ export async function redeemStoreRewardItem(
         idempotencyKey,
         uid,
         activityType: 'reward_redemption',
-        title: `Redeemed: ${reward.name}`,
-        xpDelta: 0,
-        coinsDelta: -reward.costCoins,
+        title: method === 'xp' ? `Redeemed with XP: ${reward.name}` : `Redeemed: ${reward.name}`,
+        xpDelta: method === 'xp' ? -costXp : 0,
+        coinsDelta: method === 'coins' ? -costCoins : 0,
         createdAt: now,
         verified: true,
+        metadata: {
+          rewardId: reward.id,
+          paymentMethod: method,
+        },
       };
 
       const nextProfile: GamificationProfileState = {
         ...base,
         uid,
+        totalXP: nextXp,
+        totalXpEarned: nextXpEarned,
+        totalXpSpent: nextXpSpent,
         availableCoins: nextAvailable,
         totalCoinsEarned: nextEarned,
         totalCoinsRedeemed: nextRedeemed,
@@ -1073,6 +1153,9 @@ export async function redeemStoreRewardItem(
           balance: nextAvailable,
           totalCoinsEarned: nextEarned,
           totalCoinsRedeemed: nextRedeemed,
+          xpBalance: nextXp,
+          totalXpEarned: nextXpEarned,
+          totalXpSpent: nextXpSpent,
           updatedAt: now,
         },
         { merge: true }

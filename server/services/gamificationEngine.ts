@@ -27,8 +27,10 @@ import {
 } from '../../shared/gamificationConfig.js';
 import {
   EXCLUSIVE_AVATAR_VARIANTS,
+  getRewardXpCost,
   getStoreRewardById,
   isRewardCurrentlyAvailable,
+  RewardPaymentMethod,
   RewardRedemptionRecord,
   RewardSlot,
   STORE_REWARDS_CATALOG,
@@ -238,20 +240,27 @@ class GamificationEngine {
     let profile = this.state.profiles[uid];
     if (!profile) {
       const snap = opts?.existingSnapshot;
-      const initialXp = Math.max(0, Math.floor(Number(snap?.totalXP || 0)));
+      const initialAvailableXp = Math.max(0, Math.floor(Number(snap?.totalXP || 0)));
+      const initialXpSpent = Math.max(0, Math.floor(Number(snap?.totalXpSpent || 0)));
+      const initialXpEarned = Math.max(
+        initialAvailableXp + initialXpSpent,
+        Math.floor(Number(snap?.totalXpEarned || 0))
+      );
       const initialAvailableCoins = Math.max(0, Math.floor(Number(snap?.availableCoins || 0)));
       const initialCoinsRedeemed = Math.max(0, Math.floor(Number(snap?.totalCoinsRedeemed || 0)));
       const initialCoinsEarned = Math.max(
         initialAvailableCoins + initialCoinsRedeemed,
         Math.floor(Number(snap?.totalCoinsEarned || 0))
       );
-      const levelInfo = calculateLevelProgress(initialXp);
+      const levelInfo = calculateLevelProgress(initialXpEarned);
       profile = {
         uid,
         displayName,
         classNumber,
         board,
-        totalXP: initialXp,
+        totalXP: Math.max(0, initialXpEarned - initialXpSpent),
+        totalXpEarned: initialXpEarned,
+        totalXpSpent: initialXpSpent,
         availableCoins: Math.max(0, initialCoinsEarned - initialCoinsRedeemed),
         totalCoinsEarned: initialCoinsEarned,
         totalCoinsRedeemed: initialCoinsRedeemed,
@@ -305,7 +314,19 @@ class GamificationEngine {
       }
       this.state.profiles[uid] = profile;
     } else {
-      // Backfill monotonic wallet counters on existing profiles
+      // Backfill monotonic wallet & XP counters on existing profiles
+      if (typeof profile.totalXpSpent !== 'number') {
+        profile.totalXpSpent = (profile.redemptions || []).reduce(
+          (sum, r) => sum + Math.max(0, Number(r?.xpSpent || 0)),
+          0
+        );
+      }
+      if (typeof profile.totalXpEarned !== 'number') {
+        profile.totalXpEarned = Math.max(
+          profile.totalXP + profile.totalXpSpent,
+          profile.totalXP
+        );
+      }
       if (typeof profile.totalCoinsRedeemed !== 'number') {
         profile.totalCoinsRedeemed = (profile.redemptions || []).reduce(
           (sum, r) => sum + Math.max(0, Number(r?.coinsSpent || 0)),
@@ -329,14 +350,24 @@ class GamificationEngine {
       // Hydrate from Firestore snapshot whenever Firestore has newer or higher cross-device progress
       if (opts?.existingSnapshot) {
         const snap = opts.existingSnapshot;
-        const snapXp = typeof snap.totalXP === 'number' ? Math.floor(snap.totalXP) : -1;
-        const hadHigherSnapshotXp = snapXp > profile.totalXP;
-        if (hadHigherSnapshotXp) {
-          profile.totalXP = snapXp;
-          const lvl = calculateLevelProgress(profile.totalXP);
-          profile.currentLevel = lvl.level;
-          profile.currentRank = lvl.rank;
-        }
+        // Reconcile XP using monotonic earned & spent totals so XP redemptions NEVER revert!
+        const snapAvailableXp =
+          typeof snap.totalXP === 'number' ? Math.max(0, Math.floor(snap.totalXP)) : 0;
+        const snapXpSpent =
+          typeof snap.totalXpSpent === 'number' ? Math.max(0, Math.floor(snap.totalXpSpent)) : 0;
+        const snapXpEarned = Math.max(
+          typeof snap.totalXpEarned === 'number' ? Math.floor(snap.totalXpEarned) : 0,
+          snapAvailableXp + snapXpSpent
+        );
+        const mergedXpEarned = Math.max(profile.totalXpEarned || 0, snapXpEarned);
+        const mergedXpSpent = Math.max(profile.totalXpSpent || 0, snapXpSpent);
+        profile.totalXpEarned = mergedXpEarned;
+        profile.totalXpSpent = mergedXpSpent;
+        profile.totalXP = Math.max(0, mergedXpEarned - mergedXpSpent);
+        const lvl = calculateLevelProgress(mergedXpEarned);
+        profile.currentLevel = lvl.level;
+        profile.currentRank = lvl.rank;
+
         // Reconcile coins using monotonic earned & redeemed totals so redemptions NEVER revert!
         const snapAvailable =
           typeof snap.availableCoins === 'number' ? Math.max(0, Math.floor(snap.availableCoins)) : 0;
@@ -754,9 +785,13 @@ class GamificationEngine {
 
     // Apply primary + mission rewards first so level-based achievements can evaluate accurately
     profile.totalXP += xpAwarded + missionBonusXp;
+    profile.totalXpEarned =
+      Math.max(profile.totalXpEarned || 0, profile.totalXP + (profile.totalXpSpent || 0) - (xpAwarded + missionBonusXp)) +
+      xpAwarded +
+      missionBonusXp;
     profile.availableCoins += coinsAwarded + missionBonusCoins;
     profile.totalCoinsEarned = (profile.totalCoinsEarned || 0) + coinsAwarded + missionBonusCoins;
-    let levelInfo = calculateLevelProgress(profile.totalXP);
+    let levelInfo = calculateLevelProgress(profile.totalXpEarned);
     profile.currentLevel = levelInfo.level;
     profile.currentRank = levelInfo.rank;
 
@@ -773,9 +808,10 @@ class GamificationEngine {
     }
     if (achievementBonusXp > 0 || achievementBonusCoins > 0) {
       profile.totalXP += achievementBonusXp;
+      profile.totalXpEarned = (profile.totalXpEarned || 0) + achievementBonusXp;
       profile.availableCoins += achievementBonusCoins;
       profile.totalCoinsEarned = (profile.totalCoinsEarned || 0) + achievementBonusCoins;
-      levelInfo = calculateLevelProgress(profile.totalXP);
+      levelInfo = calculateLevelProgress(profile.totalXpEarned);
       profile.currentLevel = levelInfo.level;
       profile.currentRank = levelInfo.rank;
     }
@@ -1009,14 +1045,15 @@ class GamificationEngine {
   }
 
   /**
-   * Authoritative, atomic SJ Rewards Store redemption.
-   * Never trusts client-supplied coin balances or prices — always looks up costCoins from STORE_REWARDS_CATALOG.
+   * Authoritative, atomic SJ Rewards Store redemption supporting both SJ Coins and XP.
+   * Never trusts client-supplied balances or prices — always looks up authoritative pricing from STORE_REWARDS_CATALOG.
    */
   public redeemStoreReward(
     uid: string,
     rewardId: string,
     idempotencyKey: string,
-    existingSnapshot?: Partial<GamificationProfileState>
+    existingSnapshot?: Partial<GamificationProfileState>,
+    paymentMethod: RewardPaymentMethod = 'coins'
   ): RewardRedemptionResult {
     const cleanUid = sanitizeShortText(uid, 128);
     const cleanRewardId = sanitizeShortText(rewardId, 80);
@@ -1024,6 +1061,8 @@ class GamificationEngine {
     if (!cleanUid || !cleanRewardId || !cleanKey) {
       throw new Error('Valid user identity, rewardId, and idempotencyKey are required.');
     }
+
+    const method: RewardPaymentMethod = paymentMethod === 'xp' ? 'xp' : 'coins';
 
     const reward = getStoreRewardById(cleanRewardId);
     if (!reward) {
@@ -1063,17 +1102,29 @@ class GamificationEngine {
       }
     }
 
-    // 3. Authoritative wallet balance check
-    if (profile.availableCoins < reward.costCoins) {
-      const shortage = reward.costCoins - profile.availableCoins;
-      throw new Error(
-        `You need ${shortage} more SJ Coins to redeem ${reward.name}. Complete quizzes and study missions to earn more!`
-      );
-    }
+    // 3. Authoritative balance check & atomic deduction (XP or SJ Coins)
+    const costXp = getRewardXpCost(reward);
+    const costCoins = reward.costCoins;
 
-    // 4. Atomic coin deduction (XP is NEVER deducted!)
-    profile.availableCoins -= reward.costCoins;
-    profile.totalCoinsRedeemed = (profile.totalCoinsRedeemed || 0) + reward.costCoins;
+    if (method === 'xp') {
+      if (profile.totalXP < costXp) {
+        const shortage = costXp - profile.totalXP;
+        throw new Error(
+          `You need ${shortage} more XP to redeem ${reward.name}. Complete quizzes and study missions to earn more XP!`
+        );
+      }
+      profile.totalXP -= costXp;
+      profile.totalXpSpent = (profile.totalXpSpent || 0) + costXp;
+    } else {
+      if (profile.availableCoins < costCoins) {
+        const shortage = costCoins - profile.availableCoins;
+        throw new Error(
+          `You need ${shortage} more SJ Coins to redeem ${reward.name}. Complete quizzes and study missions to earn more!`
+        );
+      }
+      profile.availableCoins -= costCoins;
+      profile.totalCoinsRedeemed = (profile.totalCoinsRedeemed || 0) + costCoins;
+    }
 
     let inventoryItem: StudentInventoryItem;
     let activationStatus: RewardRedemptionRecord['activationStatus'] = 'ready';
@@ -1176,13 +1227,16 @@ class GamificationEngine {
       activationStatus = 'ready';
     }
 
+    const xpDelta = method === 'xp' ? -costXp : 0;
+    const coinsDelta = method === 'coins' ? -costCoins : 0;
+
     const txId = `rew_${now}_${crypto.randomBytes(4).toString('hex')}`;
     const receiptSignature = signReceipt({
       id: txId,
       uid: cleanUid,
       activityType: 'reward_redemption',
-      xpDelta: 0,
-      coinsDelta: -reward.costCoins,
+      xpDelta,
+      coinsDelta,
       createdAt: now,
     });
 
@@ -1191,9 +1245,9 @@ class GamificationEngine {
       idempotencyKey: cleanKey,
       uid: cleanUid,
       activityType: 'reward_redemption',
-      title: `Redeemed: ${reward.name}`,
-      xpDelta: 0,
-      coinsDelta: -reward.costCoins,
+      title: method === 'xp' ? `Redeemed with XP: ${reward.name}` : `Redeemed: ${reward.name}`,
+      xpDelta,
+      coinsDelta,
       createdAt: now,
       verified: true,
       receiptSignature,
@@ -1201,6 +1255,7 @@ class GamificationEngine {
         rewardId: reward.id,
         category: reward.category,
         kind: reward.kind,
+        paymentMethod: method,
       },
     };
 
@@ -1213,7 +1268,9 @@ class GamificationEngine {
       category: reward.category,
       slot: reward.slot,
       kind: reward.kind,
-      coinsSpent: reward.costCoins,
+      paymentMethod: method,
+      coinsSpent: method === 'coins' ? costCoins : 0,
+      xpSpent: method === 'xp' ? costXp : 0,
       redeemedAt: now,
       transactionStatus: 'completed',
       activationStatus,

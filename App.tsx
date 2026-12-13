@@ -372,17 +372,17 @@ const App: React.FC = () => {
   };
   const closeAuthModal = () => {
     setShowAuthModal(false);
-    syncBrowserUrl(mode || AppMode.DASHBOARD);
+    syncBrowserUrl(mode || AppMode.DASHBOARD, { isAuthenticated: Boolean(user) });
   };
 
   const [showPremiumModal, setShowPremiumModal] = useState(initialRoute.isPremiumModalOpen);
   const openPremiumModal = () => {
     setShowPremiumModal(true);
-    syncBrowserUrl(mode || AppMode.DASHBOARD, { modal: 'premium' });
+    syncBrowserUrl(mode || AppMode.DASHBOARD, { modal: 'premium', isAuthenticated: Boolean(user) });
   };
   const closePremiumModal = () => {
     setShowPremiumModal(false);
-    syncBrowserUrl(mode || AppMode.DASHBOARD);
+    syncBrowserUrl(mode || AppMode.DASHBOARD, { isAuthenticated: Boolean(user) });
   };
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -462,10 +462,12 @@ const App: React.FC = () => {
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem('sjtutor_autosave_mode', mode);
-    } catch (e) {
-      console.warn("Could not save mode", e);
+    if (user) {
+      try {
+        localStorage.setItem('sjtutor_autosave_mode', mode);
+      } catch (e) {
+        console.warn("Could not save mode", e);
+      }
     }
 
     // Keep browser address bar and document title in sync for every feature
@@ -481,10 +483,12 @@ const App: React.FC = () => {
       syncBrowserUrl(mode, {
         shareId: publicShareId,
         groupSlug: mode === AppMode.GROUPS ? activeGroupSlug : null,
+        isAuthenticated: Boolean(user),
       });
     }
   }, [
     mode,
+    user,
     showAuthModal,
     showPremiumModal,
     publicShareId,
@@ -3218,6 +3222,7 @@ const App: React.FC = () => {
     localStorage.removeItem("sjtutor_device_login_time");
     localStorage.removeItem("sjtutor_active_chat_state");
     localStorage.removeItem("sjtutor_active_group_id");
+    localStorage.removeItem("sjtutor_autosave_mode");
 
     if (currentUid) {
       SecurityPinService.clearTwoStepVerified(currentUid);
@@ -3234,8 +3239,21 @@ const App: React.FC = () => {
     setIsPinSessionUnlocked(true);
     setMode(AppMode.DASHBOARD);
     setDashboardView("OVERVIEW");
+    setSummaryContent("");
+    setHomeworkContent("");
+    setHomeworkFiles([]);
+    setQuizData(null);
+    setExistingQuizScore(undefined);
+    setIsViewingShared(false);
+    setSharedContent(null);
     setPublicShareId(null);
+    setShowAuthModal(false);
+    setShowPremiumModal(false);
+    setShowDashboardTransition(false);
+    setActiveDailyTaskId(null);
 
+    syncBrowserUrl(AppMode.DASHBOARD, { replace: true, isAuthenticated: false });
+    window.scrollTo({ top: 0, behavior: "auto" });
     window.dispatchEvent(new Event("sjtutor_auth_changed"));
 
     if (currentUid) {
@@ -3256,12 +3274,13 @@ const App: React.FC = () => {
     } finally {
       localStorage.removeItem("sjtutor_authenticated_user");
       localStorage.removeItem("sjtutor_active_user");
+      localStorage.removeItem("sjtutor_autosave_mode");
       setTimeout(() => {
         isLoggingOutRef.current = false;
       }, 800);
     }
 
-    syncBrowserUrl(AppMode.DASHBOARD, { replace: true });
+    syncBrowserUrl(AppMode.DASHBOARD, { replace: true, isAuthenticated: false });
     triggerToast("Logged Out Successfully", "You have been signed out from SJ Tutor AI.", "Important Alerts");
   };
 
@@ -3283,6 +3302,7 @@ const App: React.FC = () => {
     localStorage.removeItem("sjtutor_device_login_time");
     localStorage.removeItem("sjtutor_active_chat_state");
     localStorage.removeItem("sjtutor_active_group_id");
+    localStorage.removeItem("sjtutor_autosave_mode");
 
     if (currentUid) {
       SecurityPinService.clearTwoStepVerified(currentUid);
@@ -3299,8 +3319,21 @@ const App: React.FC = () => {
     setIsPinSessionUnlocked(true);
     setMode(AppMode.DASHBOARD);
     setDashboardView("OVERVIEW");
+    setSummaryContent("");
+    setHomeworkContent("");
+    setHomeworkFiles([]);
+    setQuizData(null);
+    setExistingQuizScore(undefined);
+    setIsViewingShared(false);
+    setSharedContent(null);
     setPublicShareId(null);
+    setShowAuthModal(false);
+    setShowPremiumModal(false);
+    setShowDashboardTransition(false);
+    setActiveDailyTaskId(null);
 
+    syncBrowserUrl(AppMode.DASHBOARD, { replace: true, isAuthenticated: false });
+    window.scrollTo({ top: 0, behavior: "auto" });
     window.dispatchEvent(new Event("sjtutor_auth_changed"));
 
     if (currentUid) {
@@ -3318,12 +3351,13 @@ const App: React.FC = () => {
     } finally {
       localStorage.removeItem("sjtutor_authenticated_user");
       localStorage.removeItem("sjtutor_active_user");
+      localStorage.removeItem("sjtutor_autosave_mode");
       setTimeout(() => {
         isLoggingOutRef.current = false;
       }, 800);
     }
 
-    syncBrowserUrl(AppMode.DASHBOARD, { replace: true });
+    syncBrowserUrl(AppMode.DASHBOARD, { replace: true, isAuthenticated: false });
     triggerToast("Logged Out Successfully", "You have been logged out from all devices.", "Important Alerts");
   };
 
@@ -3680,12 +3714,9 @@ const App: React.FC = () => {
     }
 
     return (
-      <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 w-full h-full">
+      <div className="w-full pb-6">
         {/* Clean Light Student Dashboard Greeting Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+        <div
           className="mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_6px_28px_-6px_rgba(37,99,235,0.08)] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
         >
           <div>
@@ -3713,7 +3744,7 @@ const App: React.FC = () => {
               Practice Quiz
             </button>
           </div>
-        </motion.div>
+        </div>
 
         <TrialBannerCard 
           userProfile={userProfile} 
@@ -5135,7 +5166,7 @@ const App: React.FC = () => {
       </aside>
 
       <main className="flex-1 min-w-0 flex flex-col h-[100dvh] overflow-hidden relative">
-        <header className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 min-h-[56px] safe-top flex items-center justify-between gap-2 px-2.5 sm:px-5 sticky top-0 z-30">
+        <header className="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 min-h-[56px] safe-top flex items-center justify-between gap-2 px-2.5 sm:px-5 sticky top-0 z-40">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               onClick={() => setIsSidebarOpen(true)}
@@ -5391,9 +5422,9 @@ const App: React.FC = () => {
 
         <div
           ref={mainScrollRef}
-          className={`flex-1 min-h-0 w-full min-w-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 pb-24 md:pb-24 custom-scrollbar'}`}
+          className={`flex-1 min-h-0 w-full min-w-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 pb-28 md:pb-28 custom-scrollbar'}`}
         >
-          <div className="w-full min-w-0 h-full min-h-0 flex-1 flex flex-col max-w-[1600px] mx-auto">
+          <div className={`w-full min-w-0 max-w-[1600px] mx-auto ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'h-full min-h-0 flex-1 flex flex-col' : ''}`}>
             <div className="w-full min-w-0" style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
               <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                 <StudyTimerView 

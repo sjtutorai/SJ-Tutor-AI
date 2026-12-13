@@ -200,7 +200,7 @@ router.get('/rewards/catalog', (_req: Request, res: Response) => {
   });
 });
 
-// 5c. Atomic Reward Redemption (server validates reward price & wallet balance; prevents duplicate claims)
+// 5c. Atomic Reward Redemption (server validates reward price & XP/coin wallet balance; prevents duplicate claims)
 router.post('/rewards/redeem', async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
@@ -214,11 +214,20 @@ router.post('/rewards/redeem', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'rewardId and idempotencyKey are required.' });
     }
 
+    let paymentMethod: 'coins' | 'xp' = 'coins';
+    if (body.paymentMethod !== undefined) {
+      if (body.paymentMethod !== 'coins' && body.paymentMethod !== 'xp') {
+        return res.status(400).json({ success: false, error: 'Invalid paymentMethod. Must be "coins" or "xp".' });
+      }
+      paymentMethod = body.paymentMethod;
+    }
+
     const result = gamificationEngine.redeemStoreReward(
       caller.uid,
       rewardId,
       idempotencyKey,
-      body.existingSnapshot
+      body.existingSnapshot,
+      paymentMethod
     );
     res.setHeader('Cache-Control', 'no-store');
     res.json(result);
@@ -413,55 +422,62 @@ router.post('/ai-daily-tasks', async (req: Request, res: Response) => {
     const s2 = effectiveSubjects[2] || s0 || 'English';
 
     return [
-    {
-      id: `ai_task_${dateKey}_1`,
-      title: `${s0} Core Practice Quiz`,
-      description: `Complete a Class ${classNumber} (${board}) quiz in ${s0} to earn XP & Coins.`,
-      subject: s0,
-      chapter: findChapterForSubject(s0, 'Core Concepts'),
-      mode: 'QUIZ' as const,
-      difficulty: classNumber >= 10 ? 'Medium' as const : 'Easy' as const,
-      xpReward: cfg.quizCompleteXp || 15,
-      coinReward: cfg.quizCompleteCoins || 5,
-    },
-    {
-      id: `ai_task_${dateKey}_2`,
-      title: `${s1} Concept Mastery Quiz`,
-      description: `Finish all questions in a Class ${classNumber} ${s1} quiz for XP & Coins.`,
-      subject: s1,
-      chapter: findChapterForSubject(s1, 'Key Principles'),
-      mode: 'QUIZ' as const,
-      difficulty: 'Medium' as const,
-      xpReward: cfg.quizCompleteXp || 15,
-      coinReward: cfg.quizCompleteCoins || 5,
-    },
-    {
-      id: `ai_task_${dateKey}_3`,
-      title: `${s2} Quick Revision Quiz`,
-      description: `Complete a ${s2} (${board} Class ${classNumber}) revision quiz to earn XP & Coins.`,
-      subject: s2,
-      chapter: findChapterForSubject(s2, 'Revision Practice'),
-      mode: 'QUIZ' as const,
-      difficulty: 'Easy' as const,
-      xpReward: cfg.quizCompleteXp || 15,
-      coinReward: cfg.quizCompleteCoins || 5,
-    },
-  ];
+      {
+        id: `ai_task_${dateKey}_1`,
+        title: `${s0} Core Practice Quiz`,
+        description: `Complete a Class ${classNumber} (${board}) quiz in ${s0} to earn XP & Coins.`,
+        subject: s0,
+        chapter: findChapterForSubject(s0, 'Core Concepts'),
+        mode: 'QUIZ' as const,
+        difficulty: classNumber >= 10 ? ('Medium' as const) : ('Easy' as const),
+        xpReward: cfg.quizCompleteXp || 15,
+        coinReward: cfg.quizCompleteCoins || 5,
+      },
+      {
+        id: `ai_task_${dateKey}_2`,
+        title: `${s1} Key Concept Summary`,
+        description: `Generate and review a concise Class ${classNumber} summary for ${s1}.`,
+        subject: s1,
+        chapter: findChapterForSubject(s1, 'Key Principles'),
+        mode: 'SUMMARY' as const,
+        difficulty: 'Medium' as const,
+        xpReward: cfg.quizCompleteXp || 15,
+        coinReward: cfg.quizCompleteCoins || 5,
+      },
+      {
+        id: `ai_task_${dateKey}_3`,
+        title: `${s2} AI Tutor Deep-Dive`,
+        description: `Ask SJ Tutor AI to walk through a tricky ${s2} (${board} Class ${classNumber}) topic.`,
+        subject: s2,
+        chapter: findChapterForSubject(s2, 'Revision Practice'),
+        mode: 'TUTOR' as const,
+        difficulty: 'Easy' as const,
+        xpReward: cfg.quizCompleteXp || 15,
+        coinReward: cfg.quizCompleteCoins || 5,
+      },
+    ];
   })();
 
+  const allowedModes = ['QUIZ', 'SUMMARY', 'TUTOR', 'HOMEWORK', 'NOTES', 'TIMER'] as const;
+  type AllowedTaskMode = (typeof allowedModes)[number];
+
   try {
-    const prompt = `You are SJ Tutor AI's Daily Quiz Planner for a Class ${classNumber} (${board}, ${adaptive.modeName}) student.
+    const prompt = `You are SJ Tutor AI's Daily Learning Mission Planner for a Class ${classNumber} (${board}, ${adaptive.modeName}) student.
 Subjects: ${effectiveSubjects.join(', ')}.
 Date seed: ${dateKey}.
 
-Create 3 engaging, curriculum-aligned Daily Quiz Tasks for today so the student earns XP and Coins when they complete each quiz.
+Create 3 diverse, curriculum-aligned Daily Learning Tasks for today across different study tools:
+- Task 1 MUST use mode "QUIZ" (practice quiz challenge)
+- Task 2 MUST use mode "SUMMARY" or "HOMEWORK" (chapter revision summary or homework problem solving)
+- Task 3 MUST use mode "TUTOR", "NOTES", or "TIMER" (AI tutor concept session, study notes review, or focused study session)
+
 Keep each title under 50 characters and description under 115 characters.
 Return ONLY a JSON array of 3 objects with fields:
 - title (string)
 - description (string)
 - subject (string)
 - chapter (string)
-- mode ("QUIZ")
+- mode ("QUIZ" | "SUMMARY" | "TUTOR" | "HOMEWORK" | "NOTES" | "TIMER")
 - difficulty ("Easy" | "Medium" | "Hard")`;
 
     const generated = await serverGeminiKeyManager.executeWithRotation(
@@ -502,13 +518,17 @@ Return ONLY a JSON array of 3 objects with fields:
           | 'Easy'
           | 'Medium'
           | 'Hard';
+        const rawMode = String(item?.mode || '').trim().toUpperCase();
+        const mode: AllowedTaskMode = (allowedModes as readonly string[]).includes(rawMode)
+          ? (rawMode as AllowedTaskMode)
+          : fallbackTasks[idx]?.mode || 'QUIZ';
         return {
           id: `ai_task_${dateKey}_${idx + 1}_${Math.random().toString(36).slice(2, 6)}`,
-          title: String(item?.title || fallbackTasks[idx]?.title || 'Daily Quiz Task').slice(0, 70),
+          title: String(item?.title || fallbackTasks[idx]?.title || 'Daily Learning Task').slice(0, 70),
           description: String(item?.description || fallbackTasks[idx]?.description || '').slice(0, 140),
           subject: String(item?.subject || effectiveSubjects[idx % effectiveSubjects.length] || 'General').slice(0, 40),
           chapter: String(item?.chapter || 'Core Concepts').slice(0, 60),
-          mode: 'QUIZ' as const,
+          mode,
           difficulty,
           xpReward: cfg.quizCompleteXp || 15,
           coinReward: cfg.quizCompleteCoins || 5,

@@ -1191,6 +1191,8 @@ export interface GamificationProfileState {
   classNumber: StudentClassNumber;
   board: string;
   totalXP: number;
+  totalXpEarned?: number;
+  totalXpSpent?: number;
   availableCoins: number;
   totalCoinsEarned?: number;
   totalCoinsRedeemed?: number;
