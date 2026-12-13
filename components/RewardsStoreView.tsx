@@ -735,7 +735,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                           )}
                           <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 mt-0.5">
                             {paymentMethod === 'xp'
-                              ? `or ${reward.costCoins.toLocaleString()} Coins`
+                              ? `or ${reward.costCoins.toLocaleString()} ${reward.costCoins === 1 ? 'Coin' : 'Coins'}`
                               : `or ${state.costXp.toLocaleString()} XP`}
                           </span>
                         </div>
@@ -817,7 +817,7 @@ export const RewardsStoreView: React.FC<RewardsStoreViewProps> = ({
                             )}
                             <span>
                               {paymentMethod === 'xp'
-                                ? `Buy with ${reward.costCoins.toLocaleString()} Coins`
+                                ? `Buy with ${reward.costCoins.toLocaleString()} ${reward.costCoins === 1 ? 'Coin' : 'Coins'}`
                                 : `Buy with ${state.costXp.toLocaleString()} XP`}
                             </span>
                           </button>

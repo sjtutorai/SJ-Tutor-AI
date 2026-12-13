@@ -665,7 +665,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Detects rate limits (429) and high traffic on GEMINI_API_KEY_1 and automatically switches to GEMINI_API_KEY_2 and rotates across all available keys.
+                        Detects rate limits (429) and high traffic on GEMINI_API_KEY and automatically switches through GEMINI_API_KEY_2.
                       </p>
                     </div>
                   </div>

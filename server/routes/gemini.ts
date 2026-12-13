@@ -1,7 +1,6 @@
 import { Router, Request, Response } from "express";
 import { Type, ThinkingLevel } from "@google/genai";
 import { createDedicatedGeminiClient } from "../geminiClient.js";
-import { createZaiCompatibleClient, getConfiguredZaiModels } from "../zaiClient.js";
 import { getClassAdaptiveProfile } from "../../shared/gamificationConfig.js";
 
 const DEFAULT_GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
@@ -299,10 +298,10 @@ export function classifyGeminiHttpError(
     return {
       status: 429,
       message: isBalanceIssue
-        ? "The configured AI API account has insufficient balance or no active resource package. Please check your Z.ai / AI account billing or switch to a key with available quota."
+        ? "The configured Gemini API key has insufficient quota or billing allocation. Please check your Gemini API key quota in Settings > Secrets."
         : isFreeTierDaily
-        ? "The free-tier AI API daily quota has been reached on the configured server keys. Please wait a moment and retry, or check your API key quota in Environment Variables."
-        : "The AI service is temporarily rate-limited due to high usage. Please wait a few seconds and click Retry.",
+        ? "The daily Gemini API quota has been reached on the configured server keys. Please wait a moment and retry, or check GEMINI_API_KEY and GEMINI_API_KEY_2 in Settings > Secrets."
+        : "The Gemini AI service is temporarily rate-limited due to high usage. Please wait a few seconds and click Retry.",
     };
   }
 
@@ -334,7 +333,7 @@ export function classifyGeminiHttpError(
   ) {
     return {
       status: 403,
-      message: "Server AI API key could not be authorized. Please verify ZAI_API_KEY (or GEMINI_API_KEY) in your Environment Variables.",
+      message: "Server Gemini API key could not be authorized. Please verify GEMINI_API_KEY and GEMINI_API_KEY_2 in Settings > Secrets.",
     };
   }
 
@@ -434,36 +433,13 @@ export class ServerGeminiKeyManager {
   }
 
   public refresh(): ServerKeySlot[] {
-    const numberedZaiEntries = Object.keys(process.env)
-      .map((name) => {
-        const match = /^ZAI_API_KEY_(\d+)$/.exec(name);
-        return match ? { name, index: parseInt(match[1], 10), key: process.env[name] } : null;
-      })
-      .filter((entry): entry is { name: string; index: number; key: string | undefined } => Boolean(entry))
-      .sort((a, b) => a.index - b.index);
-
-    const zaiDefinitions: Array<{ id: string; provider: "zai"; key: string | undefined }> = [
-      { id: "ZAI_API_KEY", provider: "zai", key: process.env.ZAI_API_KEY },
-      ...numberedZaiEntries.map((entry) => ({
-        id: entry.name,
-        provider: "zai" as const,
-        key: entry.key,
-      })),
-    ];
-
-    const geminiDefinitions: Array<{ id: string; provider: "gemini"; key: string | undefined }> = [
+    // Strictly use ONLY Gemini API keys starting from GEMINI_API_KEY and ending at GEMINI_API_KEY_2.
+    // All other configured API keys (ZAI_API_KEY*, SARVAM_API_KEY, etc.) are preserved untouched and unused.
+    const rawDefinitions: Array<{ id: string; provider: "gemini"; key: string | undefined }> = [
       { id: "GEMINI_API_KEY", provider: "gemini", key: process.env.GEMINI_API_KEY },
       { id: "GEMINI_API_KEY_1", provider: "gemini", key: process.env.GEMINI_API_KEY_1 },
       { id: "GEMINI_API_KEY_2", provider: "gemini", key: process.env.GEMINI_API_KEY_2 },
-      { id: "GEMINI_API_KEY_3", provider: "gemini", key: process.env.GEMINI_API_KEY_3 },
-      { id: "GOOGLE_API_KEY", provider: "gemini", key: process.env.GOOGLE_API_KEY },
-      { id: "GOOGLE_GENERATIVE_AI_API_KEY", provider: "gemini", key: process.env.GOOGLE_GENERATIVE_AI_API_KEY },
-      { id: "API_KEY", provider: "gemini", key: process.env.API_KEY },
-      { id: "VITE_GEMINI_API_KEY", provider: "gemini", key: process.env.VITE_GEMINI_API_KEY },
     ];
-
-    // Prioritize Z.ai whenever ZAI_API_KEY / ZAI_API_KEY_1..N are configured, with Gemini as fallback
-    const rawDefinitions = [...zaiDefinitions, ...geminiDefinitions];
 
     const seen = new Set<string>();
     const newSlots: ServerKeySlot[] = [];
@@ -643,50 +619,33 @@ export class ServerGeminiKeyManager {
     const totalSlots = slots.length;
     if (totalSlots === 0) return [];
 
-    const zaiModels = getConfiguredZaiModels();
-    const isAudioTranscription = preferredGeminiModels.some((m) => m.includes("transcribe"));
-
-    // Start from currentIndex within each provider group so rotation stays on the active healthy key
+    // Start from currentIndex so rotation stays on the active healthy Gemini key (GEMINI_API_KEY..GEMINI_API_KEY_2)
     const rotatedSlots = [
       ...slots.slice(this.currentIndex % totalSlots),
       ...slots.slice(0, this.currentIndex % totalSlots),
     ];
 
-    const zaiSlots = rotatedSlots.filter((s) => s.provider === "zai");
     const geminiSlots = rotatedSlots.filter((s) => s.provider === "gemini");
-
-    const providerGroups = isAudioTranscription
-      ? [
-          { slots: geminiSlots, models: preferredGeminiModels },
-          { slots: zaiSlots, models: zaiModels },
-        ]
-      : [
-          { slots: zaiSlots, models: zaiModels },
-          { slots: geminiSlots, models: preferredGeminiModels },
-        ];
+    if (geminiSlots.length === 0) return [];
 
     const healthy: { slot: ServerKeySlot; model: string }[] = [];
     const cooling: { slot: ServerKeySlot; model: string; until: number }[] = [];
 
-    for (const group of providerGroups) {
-      if (group.slots.length === 0) continue;
-
-      // Model-outer ordering within a provider group guarantees that when key #1 is exhausted,
-      // the next attempt immediately rotates to key #2 on the primary fast model before trying fallback models.
-      for (const model of group.models) {
-        for (const slot of group.slots) {
-          if (slot.status === "INVALID" && slot.cooldownUntil > now) {
-            continue;
-          }
-          const until = Math.max(
-            slot.cooldownUntil > now ? slot.cooldownUntil : 0,
-            this.isPairCoolingDown(slot.id, model, now)
-          );
-          if (until === 0) {
-            healthy.push({ slot, model });
-          } else {
-            cooling.push({ slot, model, until });
-          }
+    // Model-outer ordering guarantees that when GEMINI_API_KEY hits rate limit/error,
+    // the next attempt immediately rotates to GEMINI_API_KEY_2 on the primary fast model before fallback models.
+    for (const model of preferredGeminiModels) {
+      for (const slot of geminiSlots) {
+        if (slot.status === "INVALID" && slot.cooldownUntil > now) {
+          continue;
+        }
+        const until = Math.max(
+          slot.cooldownUntil > now ? slot.cooldownUntil : 0,
+          this.isPairCoolingDown(slot.id, model, now)
+        );
+        if (until === 0) {
+          healthy.push({ slot, model });
+        } else {
+          cooling.push({ slot, model, until });
         }
       }
     }
@@ -700,10 +659,7 @@ export class ServerGeminiKeyManager {
     return cooling.slice(0, Math.min(2, cooling.length)).map(({ slot, model }) => ({ slot, model }));
   }
 
-  private createClientForSlot(slot: ServerKeySlot, timeoutMs: number): any {
-    if (slot.provider === "zai") {
-      return createZaiCompatibleClient(slot.key, timeoutMs);
-    }
+  private createClientForSlot(slot: ServerKeySlot, timeoutMs: number) {
     return createDedicatedGeminiClient(slot.key, timeoutMs);
   }
 
@@ -797,16 +753,16 @@ export class ServerGeminiKeyManager {
   ): Promise<T> {
     const slots = this.getSlots();
     if (slots.length === 0) {
-      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
+      throw new Error("No valid Gemini API keys configured on server (set GEMINI_API_KEY and optional GEMINI_API_KEY_2 in Settings > Secrets).");
     }
 
     const preferredModels = modelsOverride && modelsOverride.length > 0 ? modelsOverride : DEFAULT_GEMINI_MODELS;
-    const attemptTimeoutMs = timeouts?.attemptTimeoutMs ?? 30000;
-    const overallDeadlineMs = timeouts?.overallDeadlineMs ?? 75000;
+    const attemptTimeoutMs = timeouts?.attemptTimeoutMs ?? 25000;
+    const overallDeadlineMs = timeouts?.overallDeadlineMs ?? 60000;
     const candidates = this.buildCandidatePlan(preferredModels);
 
     if (candidates.length === 0) {
-      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
+      throw new Error("No valid Gemini API keys configured on server (set GEMINI_API_KEY and optional GEMINI_API_KEY_2 in Settings > Secrets).");
     }
 
     let lastErr: any = null;
@@ -880,19 +836,19 @@ export class ServerGeminiKeyManager {
   ): Promise<{ firstText: string; iterator: AsyncIterator<any>; model: string }> {
     const slots = this.getSlots();
     if (slots.length === 0) {
-      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
+      throw new Error("No valid Gemini API keys configured on server (set GEMINI_API_KEY and optional GEMINI_API_KEY_2 in Settings > Secrets).");
     }
 
     const preferredModels =
       options?.modelsOverride && options.modelsOverride.length > 0
         ? options.modelsOverride
         : DEFAULT_GEMINI_MODELS;
-    const firstChunkTimeoutMs = options?.firstChunkTimeoutMs ?? 30000;
-    const overallDeadlineMs = options?.overallDeadlineMs ?? 75000;
+    const firstChunkTimeoutMs = options?.firstChunkTimeoutMs ?? 20000;
+    const overallDeadlineMs = options?.overallDeadlineMs ?? 60000;
     const candidates = this.buildCandidatePlan(preferredModels);
 
     if (candidates.length === 0) {
-      throw new Error("No valid AI API keys configured on server (set ZAI_API_KEY or GEMINI_API_KEY).");
+      throw new Error("No valid Gemini API keys configured on server (set GEMINI_API_KEY and optional GEMINI_API_KEY_2 in Settings > Secrets).");
     }
 
     let lastErr: any = null;
@@ -1004,8 +960,8 @@ async function pipeGeminiStreamToSSE(
     const { firstText, iterator } = await serverGeminiKeyManager.openVerifiedStreamWithRotation(
       (ai, model) => streamBuilder(ai, model),
       {
-        firstChunkTimeoutMs: 30000,
-        overallDeadlineMs: 75000,
+        firstChunkTimeoutMs: 20000,
+        overallDeadlineMs: 60000,
         isAborted: () => clientClosed || res.writableEnded,
       }
     );

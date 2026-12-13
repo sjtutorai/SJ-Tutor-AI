@@ -3,26 +3,23 @@ import { GoogleGenAI } from "@google/genai";
 let cachedClient: GoogleGenAI | null = null;
 let cachedKey: string | null = null;
 
-const GEMINI_HTTP_TIMEOUT_MS = 65000;
+const GEMINI_HTTP_TIMEOUT_MS = 45000;
 
 /**
  * Returns a server-side GoogleGenAI client with the required aistudio-build telemetry header.
- * Reads process.env.GEMINI_API_KEY (or GEMINI_API_KEY_1..3 / API_KEY fallbacks).
+ * Reads strictly from GEMINI_API_KEY through GEMINI_API_KEY_2 (other env keys remain untouched and unused).
  */
 export function getServerGeminiClient(explicitKey?: string): { ai: GoogleGenAI; key: string } {
   const activeKey =
     (explicitKey || "").trim() ||
     (process.env.GEMINI_API_KEY || "").trim() ||
     (process.env.GEMINI_API_KEY_1 || "").trim() ||
-    (process.env.GEMINI_API_KEY_2 || "").trim() ||
-    (process.env.GEMINI_API_KEY_3 || "").trim() ||
-    (process.env.GOOGLE_API_KEY || "").trim() ||
-    (process.env.GOOGLE_GENERATIVE_AI_API_KEY || "").trim() ||
-    (process.env.API_KEY || "").trim() ||
-    (process.env.VITE_GEMINI_API_KEY || "").trim();
+    (process.env.GEMINI_API_KEY_2 || "").trim();
 
   if (!activeKey) {
-    throw new Error("Missing GEMINI_API_KEY in server environment. Please configure your key in Settings > Secrets.");
+    throw new Error(
+      "Missing GEMINI_API_KEY in server environment. Please configure GEMINI_API_KEY (and optional GEMINI_API_KEY_2) in Settings > Secrets."
+    );
   }
 
   if (cachedClient && cachedKey === activeKey) {
