@@ -1823,18 +1823,20 @@ const App: React.FC = () => {
                 };
               });
 
-              // Ensure upgraded membership or Google 1-Year Free Achiever Plan is persisted at most once per UID
+              // Defer any one-time Firestore migration writes out of the synchronous onSnapshot callback
               if (
                 !membershipPersistedUidRef.current.has(targetUid) &&
                 (!auth.currentUser || auth.currentUser.uid === targetUid)
               ) {
                 if (membership && (fsData.planType !== membership.planType || (fsData.credits ?? 0) < membership.credits)) {
                   membershipPersistedUidRef.current.add(targetUid);
-                  saveProfileToFirestore(targetUid, {
-                    planType: membership.planType,
-                    credits,
-                    hasCompletedOnboarding: true,
-                  }).catch(() => {});
+                  window.setTimeout(() => {
+                    saveProfileToFirestore(targetUid, {
+                      planType: membership.planType,
+                      credits,
+                      hasCompletedOnboarding: true,
+                    }).catch(() => {});
+                  }, 0);
                 } else if (
                   googleOffer &&
                   (fsData.planType !== googleOffer.planType ||
@@ -1842,15 +1844,17 @@ const App: React.FC = () => {
                     !fsData.isGoogleFreeYear)
                 ) {
                   membershipPersistedUidRef.current.add(targetUid);
-                  saveProfileToFirestore(targetUid, {
-                    planType: googleOffer.planType,
-                    credits,
-                    planActivatedAt: googleOffer.planActivatedAt,
-                    planExpiryDate: googleOffer.planExpiryDate,
-                    planDurationLabel: googleOffer.planDurationLabel,
-                    isGoogleFreeYear: true,
-                    hasCompletedOnboarding: true,
-                  }).catch(() => {});
+                  window.setTimeout(() => {
+                    saveProfileToFirestore(targetUid, {
+                      planType: googleOffer.planType,
+                      credits,
+                      planActivatedAt: googleOffer.planActivatedAt,
+                      planExpiryDate: googleOffer.planExpiryDate,
+                      planDurationLabel: googleOffer.planDurationLabel,
+                      isGoogleFreeYear: true,
+                      hasCompletedOnboarding: true,
+                    }).catch(() => {});
+                  }, 0);
                 }
               }
 
@@ -1889,11 +1893,16 @@ const App: React.FC = () => {
                     language: currentLocal.learning.language || remoteLearningLanguage || fullProfile.language || "English",
                   },
                 };
-                lastRemoteSettingsSigRef.current = JSON.stringify(mergedToPush);
-                saveProfileToFirestore(targetUid, {
-                  userSettings: mergedToPush,
-                  settingsUpdatedAt: localSettingsUpdatedAt,
-                } as any).catch(() => {});
+                const pushSig = JSON.stringify(mergedToPush);
+                if (pushSig !== lastRemoteSettingsSigRef.current) {
+                  lastRemoteSettingsSigRef.current = pushSig;
+                  window.setTimeout(() => {
+                    saveProfileToFirestore(targetUid, {
+                      userSettings: mergedToPush,
+                      settingsUpdatedAt: localSettingsUpdatedAt,
+                    } as any).catch(() => {});
+                  }, 0);
+                }
               } else {
                 const remoteSettingsPayload = fsData.userSettings && typeof fsData.userSettings === "object"
                   ? {
@@ -2444,10 +2453,17 @@ const App: React.FC = () => {
           historyQuery,
           applyHistorySnapshot,
           (err) => {
+            if (!active) return;
             console.warn("Ordered history snapshot fallback:", err?.message || err);
             try {
+              if (unsubHistory) {
+                const prevUnsub = unsubHistory;
+                unsubHistory = null;
+                prevUnsub();
+              }
+              if (!active) return;
               unsubHistory = onSnapshot(
-                historyColRef,
+                query(historyColRef, limit(50)),
                 applyHistorySnapshot,
                 (fallbackErr) => console.debug("Real-time history sync notice:", fallbackErr?.message || fallbackErr)
               );
@@ -2464,11 +2480,15 @@ const App: React.FC = () => {
     return () => {
       active = false;
       if (unsubHistory) {
-        unsubHistory();
+        try {
+          unsubHistory();
+        } catch {
+          // ignore
+        }
         unsubHistory = null;
       }
     };
-  }, [user]);
+  }, [user?.uid]);
 
   useEffect(() => {
     const currentUid = user ? user.uid : "guest";

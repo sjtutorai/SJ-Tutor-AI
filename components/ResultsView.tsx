@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { sanitizeTextForSpeech } from '../utils/speechSanitizer';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { 
@@ -203,10 +204,8 @@ const ResultsView: React.FC<ResultsViewProps> = ({
     } else {
       if (!content) return;
 
-      const textToRead = content
-        .replace(/[*#_`]/g, '') // Remove formatting characters
-        .replace(/\[(.*?)\]\(.*?\)/g, '$1') // Keep link text, remove URL
-        .replace(/\n/g, '. '); // Pause on newlines
+      const textToRead = sanitizeTextForSpeech(content);
+      if (!textToRead) return;
 
       window.speechSynthesis.cancel();
 

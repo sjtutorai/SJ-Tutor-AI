@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ChatMessage } from '../types';
+import { sanitizeTextForSpeech } from '../utils/speechSanitizer';
 import Logo from './Logo';
 import { GeminiService } from '../services/geminiService';
 import {
@@ -671,7 +672,11 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
         setSpeakingMessageId(null);
       } else {
         window.speechSynthesis.cancel();
-        const cleanText = text.replace(/[#*_~`[\]()]/g, '');
+        const cleanText = sanitizeTextForSpeech(text);
+        if (!cleanText) {
+          setSpeakingMessageId(null);
+          return;
+        }
         const utterance = new SpeechSynthesisUtterance(cleanText);
         utterance.onend = () => setSpeakingMessageId(null);
         utterance.onerror = () => setSpeakingMessageId(null);

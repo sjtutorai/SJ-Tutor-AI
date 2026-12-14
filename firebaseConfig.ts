@@ -35,13 +35,14 @@ function createFirestoreInstance(): Firestore {
   const databaseId = firebaseConfig.firestoreDatabaseId;
   if (isBrowser) {
     try {
-      // memoryLocalCache prevents multi-tab localStorage target coordination QuotaExceededError (ID: b815)
-      // while experimentalAutoDetectLongPolling uses fast WebSockets across devices and auto-falls back when needed.
+      // memoryLocalCache eliminates multi-tab localStorage coordination QuotaExceededError (ID: b815).
+      // experimentalForceLongPolling prevents mid-stream WebChannel transport switches on reverse proxies/Vercel
+      // that trigger Firestore v12 WatchChangeAggregator internal assertion (ID: ca9 -> ID: b815).
       return initializeFirestore(
         app,
         {
           localCache: memoryLocalCache(),
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           ignoreUndefinedProperties: true,
         },
         databaseId
@@ -117,6 +118,7 @@ export function handleFirestoreError(
 }
 
 // Startup connection check per Firebase integration guidelines
+// Avoid calling enableNetwork() concurrently with initial onSnapshot listeners to prevent watch targetId races (ID: ca9)
 async function testConnection() {
   if (!isBrowser) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
@@ -124,17 +126,14 @@ async function testConnection() {
   const checkOnce = () => getDocFromServer(doc(db, "test", "connection"));
 
   try {
-    await enableNetwork(db).catch(() => {});
     await checkOnce();
   } catch (error) {
     const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
     const code = String((error as { code?: string })?.code || "").toLowerCase();
     if (msg.includes("the client is offline") || code === "unavailable") {
-      // Retry once after transport warms up so transient iframe/proxy startup latency does not trigger false errors
       await new Promise((resolve) => setTimeout(resolve, 1500));
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       try {
-        await enableNetwork(db).catch(() => {});
         await checkOnce();
         return;
       } catch (retryError) {
@@ -149,12 +148,25 @@ async function testConnection() {
 }
 testConnection();
 
-// Automatically re-enable Firestore network when browser regains connectivity
+// Automatically re-enable Firestore network when browser transitions back online
 if (isBrowser) {
   window.addEventListener("online", () => {
     enableNetwork(db).catch(() => {});
   });
 }
+
+export const isFirestoreInternalAssertionError = (error: unknown): boolean => {
+  if (!error) return false;
+  const msg =
+    error instanceof Error
+      ? error.message
+      : String((error as { message?: string })?.message || error);
+  return (
+    msg.includes("INTERNAL ASSERTION FAILED") ||
+    msg.includes("Unexpected state (ID: b815)") ||
+    msg.includes("Unexpected state (ID: ca9)")
+  );
+};
 
 export const isFirestoreOfflineError = (error: unknown): boolean => {
   if (isBrowser && typeof navigator !== "undefined" && navigator.onLine === false) {

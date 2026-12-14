@@ -4,6 +4,8 @@
  * Supports commands like 'Open Summary', 'Ask Tutor', 'Generate', and more.
  */
 
+import { sanitizeTextForSpeech } from '../utils/speechSanitizer';
+
 export type VoiceCommandAction =
   | 'OPEN_SUMMARY'
   | 'ASK_TUTOR'
@@ -675,7 +677,8 @@ export class VoiceCommandService {
 
     try {
       window.speechSynthesis.cancel();
-      const cleanText = text.replace(/[#*_~`\\[\]]/g, '');
+      const cleanText = sanitizeTextForSpeech(text);
+      if (!cleanText) return;
       const utterance = new SpeechSynthesisUtterance(cleanText);
       utterance.rate = 1.05;
       utterance.pitch = 1.0;
