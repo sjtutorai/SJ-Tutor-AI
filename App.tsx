@@ -74,6 +74,10 @@ import {
   getDeletedHistoryIds,
   createSharedContent,
   getSharedContent,
+  deleteSharedContent,
+  savePublicTutorSession,
+  getPublicTutorSession,
+  PublicTutorSessionData,
   saveQuizScoreToLeaderboard,
   deleteHistoryItemFromFirestore,
   getGroupBySlugOrId,
@@ -82,6 +86,7 @@ import {
   createFirestoreHistoryId,
   getHistoryItemByIdFromFirestore,
 } from "./utils/firebaseUtils";
+import { PublicTutorChatView } from "./components/PublicTutorChatView";
 import Logo from "./components/Logo";
 import { GeminiService } from "./services/geminiService";
 import { SettingsService } from "./services/settingsService";
@@ -367,16 +372,26 @@ const App: React.FC = () => {
     loading?: boolean;
   } | null>(null);
 
-  const openAuthModal = (authMode?: 'signin' | 'signup', prefilledId?: string) => {
+  const openAuthModal = (
+    authMode?: 'signin' | 'signup',
+    prefilledId?: string,
+    preserveUrl = false
+  ) => {
     const targetMode = authMode || (getDeviceRegisteredUser().hasRegistered ? 'signin' : 'signup');
     setAuthModalMode(targetMode);
     setAuthPrefilledIdentifier(prefilledId || '');
     setShowAuthModal(true);
-    syncBrowserUrl(mode || AppMode.DASHBOARD, { modal: targetMode });
+    if (!preserveUrl) {
+      syncBrowserUrl(mode || AppMode.DASHBOARD, { modal: targetMode });
+    }
   };
   const closeAuthModal = () => {
     setShowAuthModal(false);
-    syncBrowserUrl(mode || AppMode.DASHBOARD, { isAuthenticated: Boolean(user) });
+    syncBrowserUrl(mode || AppMode.DASHBOARD, {
+      sessionId: currentHistoryId,
+      shareId: publicShareId,
+      isAuthenticated: Boolean(user),
+    });
   };
 
   const [showPremiumModal, setShowPremiumModal] = useState(initialRoute.isPremiumModalOpen);
@@ -467,12 +482,15 @@ const App: React.FC = () => {
 
   const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(() => {
     if (initialRoute.sessionId) return initialRoute.sessionId;
-    if (initialRoute.mode === AppMode.TUTOR) return createFirestoreHistoryId();
     return null;
   });
   const [tutorResetNonce, setTutorResetNonce] = useState(0);
   const [pendingUrlSessionId, setPendingUrlSessionId] = useState<string | null>(
     () => initialRoute.sessionId || null,
+  );
+  const [publicTutorSession, setPublicTutorSession] = useState<PublicTutorSessionData | null>(null);
+  const [isLoadingPublicTutor, setIsLoadingPublicTutor] = useState<boolean>(
+    () => Boolean(initialRoute.mode === AppMode.TUTOR && initialRoute.sessionId),
   );
 
   useEffect(() => {
@@ -821,31 +839,58 @@ const App: React.FC = () => {
     let cancelled = false;
     const resolveSessionFromUrl = async () => {
       const targetId = pendingUrlSessionId;
-      // 1. Check already loaded local history
-      const localMatch = history.find((h) => h.id === targetId);
-      if (localMatch) {
-        if (!cancelled) {
-          loadHistoryItem(localMatch);
-          setPendingUrlSessionId(null);
-        }
-        return;
+      if (mode === AppMode.TUTOR) {
+        setIsLoadingPublicTutor(true);
       }
 
-      // 2. Fetch directly from Firestore users/{uid}/history/{targetId}
-      const ownerUid = user ? user.uid : "guest";
-      try {
-        const fetched = await getHistoryItemByIdFromFirestore(ownerUid, targetId);
-        if (!cancelled && fetched) {
-          setHistory((prev) => [fetched, ...prev.filter((h) => h.id !== fetched.id)]);
-          loadHistoryItem(fetched);
-          setPendingUrlSessionId(null);
+      // 1. Check already loaded local history (when signed in)
+      if (user) {
+        const localMatch = history.find((h) => h.id === targetId);
+        if (localMatch) {
+          if (!cancelled) {
+            loadHistoryItem(localMatch);
+            setPublicTutorSession(null);
+            setIsLoadingPublicTutor(false);
+            setPendingUrlSessionId(null);
+          }
           return;
         }
-      } catch (err) {
-        console.warn("Could not fetch session by Firestore ID:", err);
+
+        // 2. Fetch directly from Firestore users/{uid}/history/{targetId}
+        try {
+          const fetched = await getHistoryItemByIdFromFirestore(user.uid, targetId);
+          if (!cancelled && fetched) {
+            setHistory((prev) => [fetched, ...prev.filter((h) => h.id !== fetched.id)]);
+            loadHistoryItem(fetched);
+            setPublicTutorSession(null);
+            setIsLoadingPublicTutor(false);
+            setPendingUrlSessionId(null);
+            return;
+          }
+        } catch (err) {
+          console.warn("Could not fetch session by Firestore ID:", err);
+        }
       }
 
-      // 3. Fallback for legacy public share links such as /quiz/<shareId>
+      // 3. Public no-login lookup for /tutor/<firestoreId> from sharedContent/{targetId}
+      if (!cancelled && mode === AppMode.TUTOR) {
+        try {
+          const publicTutor = await getPublicTutorSession(targetId);
+          if (!cancelled) {
+            setPublicTutorSession(publicTutor);
+            if (publicTutor) {
+              setCurrentHistoryId(publicTutor.id);
+            }
+            setIsLoadingPublicTutor(false);
+            setPendingUrlSessionId(null);
+            return;
+          }
+        } catch (err) {
+          console.warn("Could not load public tutor session:", err);
+        }
+      }
+
+      // 4. Fallback for legacy public share links such as /quiz/<shareId>
       if (!cancelled && mode !== AppMode.TUTOR) {
         try {
           const shared = await getSharedContent(targetId);
@@ -859,6 +904,7 @@ const App: React.FC = () => {
       }
 
       if (!cancelled) {
+        setIsLoadingPublicTutor(false);
         setPendingUrlSessionId(null);
       }
     };
@@ -867,7 +913,7 @@ const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [pendingUrlSessionId, authLoading, user?.uid, historyLoadedUid]);
+  }, [pendingUrlSessionId, authLoading, user?.uid, historyLoadedUid, mode]);
 
   // Always start views (including Recent Quizzes / History views) at the top
   useEffect(() => {
@@ -1084,24 +1130,24 @@ const App: React.FC = () => {
     setHomeworkFiles([]);
     setQuizData(null);
     setExistingQuizScore(undefined);
-    let nextSessionId: string | null = null;
     if (newMode === AppMode.TUTOR) {
       try {
         localStorage.removeItem("sjtutor_active_chat_state");
       } catch {
         // ignore storage errors
       }
-      nextSessionId = createFirestoreHistoryId(user?.uid);
-      setCurrentHistoryId(nextSessionId);
+      // Keep new AI Tutor chat on clean /tutor until the user types a message and the AI answers
+      setCurrentHistoryId(null);
+      setPublicTutorSession(null);
       setTutorResetNonce((n) => n + 1);
     } else {
       setCurrentHistoryId(null);
     }
     setError(null);
 
-    // Sync browser URL to feature route (with fresh Firestore ID when entering AI Tutor New Chat)
+    // Sync browser URL to clean feature route (e.g. /tutor)
     syncBrowserUrl(newMode, {
-      sessionId: nextSessionId,
+      sessionId: null,
       isAuthenticated: Boolean(user),
     });
 
@@ -1742,7 +1788,9 @@ const App: React.FC = () => {
               hasCompletedOnboarding: true,
             };
             setUserProfile(merged as any);
-            setMode(AppMode.DASHBOARD);
+            if (!initialRoute.sessionId && !initialRoute.publicShareId && initialRoute.mode === AppMode.DASHBOARD) {
+              setMode(AppMode.DASHBOARD);
+            }
             setAuthLoading(false);
             return targetUid;
           }
@@ -2661,10 +2709,14 @@ const App: React.FC = () => {
         }
       }
 
-      setTransitionStudentName(mergedProfile.displayName || "Student");
-      setShowDashboardTransition(true);
-      setMode(AppMode.DASHBOARD);
-      setDashboardView("OVERVIEW");
+      const stayOnSharedTutor =
+        mode === AppMode.TUTOR && Boolean(currentHistoryId || publicTutorSession);
+      if (!stayOnSharedTutor) {
+        setTransitionStudentName(mergedProfile.displayName || "Student");
+        setShowDashboardTransition(true);
+        setMode(AppMode.DASHBOARD);
+        setDashboardView("OVERVIEW");
+      }
       setShowAuthModal(false);
     } else if (auth.currentUser) {
       try {
@@ -2682,12 +2734,16 @@ const App: React.FC = () => {
             fromRemote: true,
           });
         }
-        setTransitionStudentName(mergedProfile.displayName || "Student");
-        setShowDashboardTransition(true);
-        if (!userProf.hasCompletedOnboarding) {
-          setMode(AppMode.PROFILE);
-        } else {
-          setMode(AppMode.DASHBOARD);
+        const stayOnSharedTutor =
+          mode === AppMode.TUTOR && Boolean(currentHistoryId || publicTutorSession);
+        if (!stayOnSharedTutor) {
+          setTransitionStudentName(mergedProfile.displayName || "Student");
+          setShowDashboardTransition(true);
+          if (!userProf.hasCompletedOnboarding) {
+            setMode(AppMode.PROFILE);
+          } else {
+            setMode(AppMode.DASHBOARD);
+          }
         }
       } catch (e) {
         console.error("Error fetching/creating profile on signup success:", e);
@@ -4611,70 +4667,101 @@ const App: React.FC = () => {
                 await handleSharePublicLink(type, title, content, customId, customUrl, customMessage);
               }}
               onSaveSession={(msgs, sessionTitle, sessionId, isEndingSession) => {
-                if (msgs.length > 1) {
-                  const tutorItemContent = {
-                    messages: msgs,
-                  };
-                  const targetSessionId =
-                    sessionId || currentHistoryId || createFirestoreHistoryId(user?.uid);
-                  // Check if already in history to update or add
-                  const existing = history.find(
-                    (h) =>
-                      (h.id === targetSessionId || (!sessionId && currentHistoryId && h.id === currentHistoryId)) &&
-                      h.type === AppMode.TUTOR,
-                  );
-
-                  const derivedTitle = sessionTitle || existing?.title || (formData.chapterName && formData.chapterName !== "Untitled Chapter" ? formData.chapterName : `${formData.subject || "General"} Tutor Session`);
-
-                  if (existing) {
-                    const updatedItem: HistoryItem = {
-                      ...existing,
-                      title: derivedTitle,
-                      content: tutorItemContent,
-                      timestamp: Date.now(),
-                    };
-                    setHistory((prev) =>
-                      prev.map((h) =>
-                        h.id === existing.id
-                          ? updatedItem
-                          : h,
-                      ),
-                    );
-                    if (!isEndingSession && currentHistoryId !== existing.id) {
-                      setCurrentHistoryId(existing.id);
-                    }
-                    if (user) {
-                      saveHistoryItemToFirestore(user.uid, updatedItem);
-                    }
-                  } else {
-                    const newItem: HistoryItem = {
-                      id: targetSessionId,
-                      type: AppMode.TUTOR,
-                      title: derivedTitle,
-                      subtitle: `${formData.gradeClass || userProfile.grade || "General"} • ${formData.subject || "AI Tutor"}`,
-                      timestamp: Date.now(),
-                      content: tutorItemContent,
-                      formData: { ...formData },
-                    };
-                    setHistory((prev) => [newItem, ...prev.filter((h) => h.id !== targetSessionId)]);
-                    if (!isEndingSession) {
-                      setCurrentHistoryId(targetSessionId);
-                      syncBrowserUrl(AppMode.TUTOR, {
-                        sessionId: targetSessionId,
-                        isAuthenticated: Boolean(user),
-                      });
-                    }
-                    if (user) {
-                      saveHistoryItemToFirestore(user.uid, newItem);
-                    }
+                // Only create/persist a Firestore session ID after user asked AND AI finished answering
+                let seenUser = false;
+                let hasAnswered = false;
+                for (const m of msgs as any[]) {
+                  if (m?.role === "user" && ((m.text && m.text.trim()) || (Array.isArray(m.images) && m.images.length > 0))) {
+                    seenUser = true;
+                  } else if (seenUser && m?.role === "model" && !m.isStreaming && !m.hasError && m.text && m.text.trim()) {
+                    hasAnswered = true;
+                    break;
                   }
+                }
+                if (!hasAnswered) return;
+
+                const tutorItemContent = {
+                  messages: msgs,
+                };
+                const targetSessionId =
+                  sessionId || currentHistoryId || createFirestoreHistoryId(user?.uid);
+                const existing = history.find(
+                  (h) =>
+                    (h.id === targetSessionId || (!sessionId && currentHistoryId && h.id === currentHistoryId)) &&
+                    h.type === AppMode.TUTOR,
+                );
+
+                const derivedTitle =
+                  sessionTitle ||
+                  existing?.title ||
+                  (formData.chapterName && formData.chapterName !== "Untitled Chapter"
+                    ? formData.chapterName
+                    : `${formData.subject || "General"} Tutor Session`);
+                const derivedSubtitle =
+                  existing?.subtitle ||
+                  `${formData.gradeClass || userProfile.grade || "General"} • ${formData.subject || "AI Tutor"}`;
+
+                if (existing) {
+                  const updatedItem: HistoryItem = {
+                    ...existing,
+                    title: derivedTitle,
+                    content: tutorItemContent,
+                    timestamp: Date.now(),
+                  };
+                  setHistory((prev) =>
+                    prev.map((h) => (h.id === existing.id ? updatedItem : h)),
+                  );
+                  if (!isEndingSession && currentHistoryId !== existing.id) {
+                    setCurrentHistoryId(existing.id);
+                  }
+                  if (user) {
+                    saveHistoryItemToFirestore(user.uid, updatedItem);
+                  }
+                  savePublicTutorSession(existing.id, {
+                    title: derivedTitle,
+                    subtitle: derivedSubtitle,
+                    messages: msgs,
+                    ownerUid: user?.uid,
+                  });
+                } else {
+                  const newItem: HistoryItem = {
+                    id: targetSessionId,
+                    type: AppMode.TUTOR,
+                    title: derivedTitle,
+                    subtitle: derivedSubtitle,
+                    timestamp: Date.now(),
+                    content: tutorItemContent,
+                    formData: { ...formData },
+                  };
+                  setHistory((prev) => [newItem, ...prev.filter((h) => h.id !== targetSessionId)]);
+                  if (!isEndingSession) {
+                    setCurrentHistoryId(targetSessionId);
+                    syncBrowserUrl(AppMode.TUTOR, {
+                      sessionId: targetSessionId,
+                      isAuthenticated: Boolean(user),
+                    });
+                  }
+                  if (user) {
+                    saveHistoryItemToFirestore(user.uid, newItem);
+                  }
+                  savePublicTutorSession(targetSessionId, {
+                    title: derivedTitle,
+                    subtitle: derivedSubtitle,
+                    messages: msgs,
+                    ownerUid: user?.uid,
+                  });
                 }
               }}
               initialMessages={
                 currentHistoryId
                   ? (() => {
                       const found = history.find((h) => h.id === currentHistoryId && h.type === AppMode.TUTOR);
-                      return found?.content?.messages || (Array.isArray(found?.content) ? found.content : undefined);
+                      if (found?.content?.messages) return found.content.messages;
+                      if (Array.isArray(found?.content)) return found.content;
+                      if (publicTutorSession && publicTutorSession.id === currentHistoryId) {
+                        return publicTutorSession.messages;
+                      }
+                      return undefined;
                     })()
                   : undefined
               }
@@ -4684,18 +4771,19 @@ const App: React.FC = () => {
               newChatNonce={tutorResetNonce}
               onSelectSession={(id) => {
                 setCurrentHistoryId(id);
-                if (id) {
-                  syncBrowserUrl(AppMode.TUTOR, {
-                    sessionId: id,
-                    isAuthenticated: Boolean(user),
-                  });
+                if (!id) {
+                  setPublicTutorSession(null);
                 }
-              }}
-              onNewSession={(newId) => {
-                const nextId = newId || createFirestoreHistoryId(user?.uid);
-                setCurrentHistoryId(nextId);
                 syncBrowserUrl(AppMode.TUTOR, {
-                  sessionId: nextId,
+                  sessionId: id,
+                  isAuthenticated: Boolean(user),
+                });
+              }}
+              onNewSession={() => {
+                setCurrentHistoryId(null);
+                setPublicTutorSession(null);
+                syncBrowserUrl(AppMode.TUTOR, {
+                  sessionId: null,
                   isAuthenticated: Boolean(user),
                 });
               }}
@@ -4705,15 +4793,16 @@ const App: React.FC = () => {
                 const currentUid = user ? user.uid : "guest";
                 safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(updatedHistory));
                 if (currentHistoryId === sessionId) {
-                  const freshId = createFirestoreHistoryId(user?.uid);
-                  setCurrentHistoryId(freshId);
+                  setCurrentHistoryId(null);
+                  setPublicTutorSession(null);
                   setTutorResetNonce((n) => n + 1);
                   syncBrowserUrl(AppMode.TUTOR, {
-                    sessionId: freshId,
+                    sessionId: null,
                     isAuthenticated: Boolean(user),
                   });
                 }
                 await deleteHistoryItemFromFirestore(currentUid, sessionId);
+                await deleteSharedContent(sessionId);
                 triggerToast("Session Deleted 🗑️", "AI Tutor session was removed from your history.", "AI Tutor");
               }}
               onCreateQuiz={() => navigateToMode(AppMode.QUIZ)}
@@ -5092,6 +5181,41 @@ const App: React.FC = () => {
   }
 
   if (!user) {
+    // Allow anyone (without logging in) to open a shared /tutor/<firebaseCreatedId> link;
+    // scrolling further down as a guest automatically triggers the Sign In / Sign Up modal.
+    const isGuestPublicTutorLink =
+      mode === AppMode.TUTOR &&
+      Boolean(currentHistoryId || pendingUrlSessionId || publicTutorSession || isLoadingPublicTutor);
+
+    if (isGuestPublicTutorLink) {
+      return (
+        <>
+          <PublicTutorChatView
+            session={publicTutorSession}
+            isLoading={isLoadingPublicTutor || Boolean(pendingUrlSessionId)}
+            isAuthModalOpen={showAuthModal}
+            onRequireAuth={(targetAuthMode) => openAuthModal(targetAuthMode, undefined, true)}
+            onGoHome={() => {
+              setCurrentHistoryId(null);
+              setPublicTutorSession(null);
+              setMode(AppMode.DASHBOARD);
+              syncBrowserUrl(AppMode.DASHBOARD, { isAuthenticated: false });
+            }}
+          />
+          {showAuthModal && (
+            <Auth
+              onClose={closeAuthModal}
+              onSignUpSuccess={handleSignUpSuccess}
+              onCountryDetected={setDetectedCountry}
+              initialCountry={detectedCountry}
+              initialMode={authModalMode}
+              prefilledIdentifier={authPrefilledIdentifier}
+            />
+          )}
+        </>
+      );
+    }
+
     // If we have shared content loaded or viewing public pages, show it in a public layout
     const hasSharedContent = summaryContent || homeworkContent || quizData;
     const isPublicPage =

@@ -127,6 +127,11 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   const { triggerToast, sendNotification } = useNotifications();
   const currentUid = userUid || auth.currentUser?.uid || userProfile?.uid || 'guest_user_' + (userProfile.displayName || 'scholar').toLowerCase().replace(/\s+/g, '_');
   const currentName = userProfile.displayName || 'Scholar User';
+  const resolvedDirectUid = userUid || auth.currentUser?.uid || userProfile?.uid || null;
+  const directChatUser = useMemo(
+    () => (resolvedDirectUid ? { uid: resolvedDirectUid } : null),
+    [resolvedDirectUid]
+  );
 
   // Active Group Calls across all study groups
   const [activeGroupCallsMap, setActiveGroupCallsMap] = useState<Record<string, GroupCall>>({});
@@ -642,7 +647,11 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
             photoURL: userProfile.photoURL || '',
           };
 
-          await requestJoinGroupInFirestore(groupToJoin.id, userReq);
+          const sentOk = await requestJoinGroupInFirestore(groupToJoin.id, userReq);
+          if (!sentOk) {
+            triggerToast('Request Failed', `Could not send join request to "${groupToJoin.name}". Please check your connection and try again.`, 'Important Alerts');
+            return;
+          }
 
           if (groupToJoin.createdBy) {
             await sendNotification(
@@ -1474,9 +1483,21 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
       })
     );
 
-    triggerToast('Join Request Sent! 📩', `Your request to join "${group.name}" was sent to the owner.`, 'Important Alerts');
+    const sentOk = await requestJoinGroupInFirestore(group.id, userReq);
+    if (!sentOk) {
+      setGroups((prev) =>
+        prev.map((g) => {
+          if (g.id !== group.id) return g;
+          const reverted = { ...(g.joinRequests || {}) };
+          delete reverted[currentUid];
+          return { ...g, joinRequests: reverted };
+        })
+      );
+      triggerToast('Request Failed', `Could not send join request to "${group.name}". Please try again.`, 'Important Alerts');
+      return;
+    }
 
-    await requestJoinGroupInFirestore(group.id, userReq);
+    triggerToast('Join Request Sent! 📩', `Your request to join "${group.name}" was sent to the owner.`, 'Important Alerts');
 
     if (group.createdBy) {
       await sendNotification(
@@ -2068,6 +2089,26 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     return matchesTab && matchesSearch;
   });
 
+  const incomingFriendRequestsCount = useMemo(
+    () =>
+      rawFriendships.filter(
+        (f) => f.status === 'pending' && f.requestedBy !== currentUid && (!userUid || f.requestedBy !== userUid)
+      ).length,
+    [rawFriendships, currentUid, userUid]
+  );
+
+  const totalPendingGroupJoinRequests = useMemo(() => {
+    return groups.reduce((acc, g) => {
+      const canManage =
+        g.createdBy === currentUid ||
+        (userUid && g.createdBy === userUid) ||
+        g.members?.[currentUid]?.role === 'admin' ||
+        (userUid && g.members?.[userUid]?.role === 'admin');
+      if (!canManage || !g.joinRequests) return acc;
+      return acc + Object.keys(g.joinRequests).length;
+    }, 0);
+  }, [groups, currentUid, userUid]);
+
   if (groupsMainTab === 'direct_chat') {
     return (
       <div className="w-full h-full min-h-0 flex-1 flex flex-col space-y-3 max-w-7xl mx-auto">
@@ -2079,6 +2120,11 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
           >
             <Users className="w-4 h-4" />
             <span>Study Groups</span>
+            {totalPendingGroupJoinRequests > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-extrabold bg-rose-500 text-white rounded-full">
+                {totalPendingGroupJoinRequests}
+              </span>
+            )}
           </button>
           <button
             onClick={() => setGroupsMainTab('direct_chat')}
@@ -2086,12 +2132,17 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
           >
             <MessageSquare className="w-4 h-4" />
             <span>1-on-1 Friend Chat</span>
+            {incomingFriendRequestsCount > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950 text-amber-400 rounded-full">
+                {incomingFriendRequestsCount}
+              </span>
+            )}
           </button>
         </div>
 
         <div className="flex-1 min-h-0 w-full flex flex-col">
           <DirectChatView
-            user={userUid ? { uid: userUid } : null}
+            user={directChatUser}
             userProfile={userProfile}
             onOpenAuthModal={onOpenAuthModal || (() => {})}
             initialTargetUser={targetDirectUser}
@@ -2112,6 +2163,11 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
         >
           <Users className="w-4 h-4" />
           <span>Study Groups</span>
+          {totalPendingGroupJoinRequests > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] font-extrabold bg-rose-500 text-white rounded-full">
+              {totalPendingGroupJoinRequests}
+            </span>
+          )}
         </button>
         <button
           onClick={() => setGroupsMainTab('direct_chat')}
@@ -2119,6 +2175,11 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
         >
           <MessageSquare className="w-4 h-4" />
           <span>1-on-1 Friend Chat</span>
+          {incomingFriendRequestsCount > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] font-extrabold bg-rose-500 text-white rounded-full animate-pulse">
+              {incomingFriendRequestsCount}
+            </span>
+          )}
         </button>
       </div>
 

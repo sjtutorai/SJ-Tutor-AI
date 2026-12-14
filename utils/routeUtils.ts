@@ -282,6 +282,7 @@ export const syncBrowserUrl = (
       mode === AppMode.PRIVACY ||
       mode === AppMode.TERMS ||
       mode === AppMode.PLUGIN;
+    const isPublicTutorLink = mode === AppMode.TUTOR && Boolean(options.sessionId);
 
     let targetPath = ROUTE_PATH_MAP[mode] || "/dashboard";
     let targetTitle = ROUTE_TITLES[mode] || "SJ Tutor AI";
@@ -291,7 +292,8 @@ export const syncBrowserUrl = (
       !options.modal &&
       !options.shareId &&
       !options.inviteCode &&
-      !isPublicStaticMode
+      !isPublicStaticMode &&
+      !isPublicTutorLink
     ) {
       targetPath = "/";
       targetTitle = "SJ Tutor AI - Your AI Study Buddy";

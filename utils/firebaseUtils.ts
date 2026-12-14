@@ -348,6 +348,134 @@ export const getSharedContent = async (shareId: string): Promise<any | null> => 
   }
 };
 
+export interface PublicTutorSessionData {
+  id: string;
+  title: string;
+  subtitle: string;
+  messages: Array<{
+    id: string;
+    role: "user" | "model";
+    text: string;
+    images?: string[];
+    timestamp: number;
+  }>;
+  ownerUid?: string;
+  updatedAt?: number;
+}
+
+/**
+ * Mirrors a completed AI Tutor session into sharedContent/{sessionId} using the
+ * exact Firestore session ID so anyone can open /tutor/{sessionId} without logging in.
+ */
+export const savePublicTutorSession = async (
+  sessionId: string,
+  payload: {
+    title: string;
+    subtitle: string;
+    messages: Array<{
+      id?: string;
+      role: "user" | "model";
+      text: string;
+      images?: string[];
+      timestamp?: number;
+    }>;
+    ownerUid?: string;
+  }
+): Promise<boolean> => {
+  if (!sessionId || !Array.isArray(payload.messages) || payload.messages.length === 0) {
+    return false;
+  }
+  try {
+    const docRef = doc(db, "sharedContent", sessionId);
+    // Keep public payload compact and free of oversized base64 blobs (>100KB) or private user PII
+    const sanitizedMessages = payload.messages.slice(-80).map((m, idx) => {
+      const safeImages = Array.isArray(m.images)
+        ? m.images.filter((img) => typeof img === "string" && img.length < 100000).slice(0, 3)
+        : undefined;
+      return {
+        id: typeof m.id === "string" && m.id ? m.id : `msg-${idx}`,
+        role: m.role === "user" ? "user" : "model",
+        text: typeof m.text === "string" ? m.text.slice(0, 25000) : "",
+        ...(safeImages && safeImages.length > 0 ? { images: safeImages } : {}),
+        timestamp: typeof m.timestamp === "number" ? m.timestamp : Date.now(),
+      };
+    });
+
+    const owner = payload.ownerUid || "anonymous";
+    const publicDoc = sanitizeForFirestore({
+      id: sessionId,
+      shareId: sessionId,
+      type: "Tutor Chat",
+      contentType: "tutor",
+      title: (payload.title || "AI Tutor Session").slice(0, 140),
+      subtitle: (payload.subtitle || "AI Tutor Session").slice(0, 120),
+      content: {
+        messages: sanitizedMessages,
+      },
+      ownerUid: owner,
+      ownerId: owner,
+      isPublic: true,
+      lastViewedAt: Date.now(),
+      updatedAtMs: Date.now(),
+    });
+
+    await setDoc(
+      docRef,
+      {
+        ...publicDoc,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.warn("Could not mirror public tutor session:", error);
+    return false;
+  }
+};
+
+/**
+ * Loads a publicly shared AI Tutor chat from sharedContent/{sessionId} without requiring login.
+ */
+export const getPublicTutorSession = async (
+  sessionId: string
+): Promise<PublicTutorSessionData | null> => {
+  if (!sessionId) return null;
+  try {
+    const docRef = doc(db, "sharedContent", sessionId);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const rawMsgs = Array.isArray(data?.content?.messages)
+      ? data.content.messages
+      : Array.isArray(data?.messages)
+      ? data.messages
+      : Array.isArray(data?.content)
+      ? data.content
+      : [];
+
+    if (!rawMsgs.length) return null;
+
+    return {
+      id: data.id || snap.id,
+      title: data.title || "Shared AI Tutor Chat",
+      subtitle: data.subtitle || "SJ Tutor AI Session",
+      messages: rawMsgs.map((m: any, idx: number) => ({
+        id: typeof m?.id === "string" && m.id ? m.id : `pub-msg-${idx}`,
+        role: m?.role === "user" ? "user" : "model",
+        text: typeof m?.text === "string" ? m.text : "",
+        images: Array.isArray(m?.images) ? m.images : undefined,
+        timestamp: typeof m?.timestamp === "number" ? m.timestamp : Date.now(),
+      })),
+      ownerUid: data.ownerUid || data.ownerId,
+      updatedAt: typeof data.updatedAtMs === "number" ? data.updatedAtMs : Date.now(),
+    };
+  } catch (error) {
+    console.warn("Could not load public tutor session:", error);
+    return null;
+  }
+};
+
 export const incrementViewCount = async (shareId: string) => {
   try {
     const docRef = doc(db, "sharedContent", shareId);
@@ -757,59 +885,108 @@ export const createGroupInFirestore = async (group: StudyGroup): Promise<boolean
 };
 
 export const subscribeToAllGroups = (callback: (groups: StudyGroup[]) => void): (() => void) => {
+  let active = true;
+  let currentUnsub: (() => void) | null = null;
+
   try {
     const colRef = collection(db, "groups");
-    const q = query(colRef, orderBy("updatedAt", "desc"), limit(50));
-    return onSnapshot(q, (snapshot) => {
-      const groups: StudyGroup[] = [];
-      snapshot.forEach((d) => {
-        groups.push(d.data() as StudyGroup);
-      });
-      callback(groups);
-    }, (err) => {
-      console.warn("Firestore group subscription query error, using fallback:", err);
-      // Fallback query without orderBy
-      return onSnapshot(colRef, (snap) => {
+    const q = query(colRef, orderBy("updatedAt", "desc"), limit(100));
+    currentUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!active) return;
         const groups: StudyGroup[] = [];
-        snap.forEach((d) => groups.push(d.data() as StudyGroup));
-        groups.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        snapshot.forEach((d) => {
+          groups.push(d.data() as StudyGroup);
+        });
         callback(groups);
-      }, (fallbackErr) => {
-        console.warn("Fallback group subscription notice:", fallbackErr);
-      });
-    });
+      },
+      (err) => {
+        console.warn("Firestore group subscription query error, using fallback:", err);
+        if (!active) return;
+        if (currentUnsub) {
+          currentUnsub();
+          currentUnsub = null;
+        }
+        currentUnsub = onSnapshot(
+          query(colRef, limit(100)),
+          (snap) => {
+            if (!active) return;
+            const groups: StudyGroup[] = [];
+            snap.forEach((d) => groups.push(d.data() as StudyGroup));
+            groups.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+            callback(groups);
+          },
+          (fallbackErr) => {
+            console.warn("Fallback group subscription notice:", fallbackErr);
+          }
+        );
+      }
+    );
   } catch (err) {
     console.warn("Error setting up group subscription:", err);
-    return () => {};
   }
+
+  return () => {
+    active = false;
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+  };
 };
 
 export const subscribeToGroupMessages = (groupId: string, callback: (messages: GroupMessage[]) => void): (() => void) => {
   if (!groupId) return () => {};
+  let active = true;
+  let currentUnsub: (() => void) | null = null;
+
   try {
     const messagesRef = collection(db, "groups", groupId, "messages");
     const q = query(messagesRef, orderBy("timestamp", "asc"), limit(200));
-    return onSnapshot(q, (snapshot) => {
-      const messages: GroupMessage[] = [];
-      snapshot.forEach((d) => {
-        messages.push(d.data() as GroupMessage);
-      });
-      callback(messages);
-    }, (err) => {
-      console.warn("Firestore message subscription query error, using fallback listener:", err);
-      return onSnapshot(messagesRef, (snap) => {
-        const msgs: GroupMessage[] = [];
-        snap.forEach((d) => msgs.push(d.data() as GroupMessage));
-        msgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-        callback(msgs);
-      }, (fallbackErr) => {
-        console.warn("Fallback message subscription notice:", fallbackErr);
-      });
-    });
+    currentUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!active) return;
+        const messages: GroupMessage[] = [];
+        snapshot.forEach((d) => {
+          messages.push(d.data() as GroupMessage);
+        });
+        callback(messages);
+      },
+      (err) => {
+        console.warn("Firestore message subscription query error, using fallback listener:", err);
+        if (!active) return;
+        if (currentUnsub) {
+          currentUnsub();
+          currentUnsub = null;
+        }
+        currentUnsub = onSnapshot(
+          query(messagesRef, limit(200)),
+          (snap) => {
+            if (!active) return;
+            const msgs: GroupMessage[] = [];
+            snap.forEach((d) => msgs.push(d.data() as GroupMessage));
+            msgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+            callback(msgs);
+          },
+          (fallbackErr) => {
+            console.warn("Fallback message subscription notice:", fallbackErr);
+          }
+        );
+      }
+    );
   } catch (err) {
     console.warn("Error subscribing to group messages:", err);
-    return () => {};
   }
+
+  return () => {
+    active = false;
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+  };
 };
 
 export const sendGroupMessageInFirestore = async (groupId: string, message: GroupMessage): Promise<boolean> => {
@@ -1030,10 +1207,14 @@ export const requestJoinGroupInFirestore = async (
       }
     });
 
-    await updateDoc(groupDocRef, {
-      joinRequests: newRequests,
-      updatedAt: Date.now()
-    });
+    await setDoc(
+      groupDocRef,
+      {
+        joinRequests: newRequests,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
     return true;
   } catch (error) {
     console.error("Error requesting join group in Firestore:", error);
@@ -1385,26 +1566,68 @@ export const subscribeToUserFriendships = (
   callback: (friendships: Friendship[]) => void
 ): (() => void) => {
   if (!currentUid) return () => {};
+  let active = true;
+  let currentUnsub: (() => void) | null = null;
+
+  const colRef = collection(db, "friendships");
+
+  const attachFallback = () => {
+    if (!active) return;
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+    currentUnsub = onSnapshot(
+      query(colRef, limit(200)),
+      (snap) => {
+        if (!active) return;
+        const friendships: Friendship[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Friendship;
+          if (Array.isArray(data?.users) && data.users.includes(currentUid)) {
+            friendships.push({ ...data, id: data.id || docSnap.id });
+          }
+        });
+        friendships.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+        callback(friendships);
+      },
+      (fallbackErr) => {
+        console.warn("Friendships fallback subscription notice:", fallbackErr?.message || fallbackErr);
+      }
+    );
+  };
+
   try {
-    const colRef = collection(db, "friendships");
-    const q = query(colRef, where("users", "array-contains", currentUid));
-    return onSnapshot(
+    const q = query(colRef, where("users", "array-contains", currentUid), limit(200));
+    currentUnsub = onSnapshot(
       q,
       (snapshot) => {
+        if (!active) return;
         const friendships: Friendship[] = [];
         snapshot.forEach((docSnap) => {
-          friendships.push(docSnap.data() as Friendship);
+          const data = docSnap.data() as Friendship;
+          friendships.push({ ...data, id: data.id || docSnap.id });
         });
+        friendships.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
         callback(friendships);
       },
       (err) => {
-        console.warn("Friendships subscription query notice:", err?.message || err);
+        console.warn("Friendships subscription query notice, switching to fallback:", err?.message || err);
+        attachFallback();
       }
     );
   } catch (err) {
     console.warn("Error setting up friendships subscription:", err);
-    return () => {};
+    attachFallback();
   }
+
+  return () => {
+    active = false;
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+  };
 };
 
 export const getOrCreateDirectChatInFirestore = async (
@@ -1460,27 +1683,67 @@ export const subscribeToUserDirectChats = (
   callback: (chats: DirectChat[]) => void
 ): (() => void) => {
   if (!currentUid) return () => {};
+  let active = true;
+  let currentUnsub: (() => void) | null = null;
+  const colRef = collection(db, "direct_chats");
+
+  const attachFallback = () => {
+    if (!active) return;
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+    currentUnsub = onSnapshot(
+      query(colRef, limit(100)),
+      (snap) => {
+        if (!active) return;
+        const chats: DirectChat[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as DirectChat;
+          if (Array.isArray(data?.participants) && data.participants.includes(currentUid)) {
+            chats.push({ ...data, id: data.id || docSnap.id });
+          }
+        });
+        chats.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        callback(chats);
+      },
+      (fallbackErr) => {
+        console.warn("Direct chats fallback subscription notice:", fallbackErr?.message || fallbackErr);
+      }
+    );
+  };
+
   try {
-    const colRef = collection(db, "direct_chats");
-    const q = query(colRef, where("participants", "array-contains", currentUid));
-    return onSnapshot(
+    const q = query(colRef, where("participants", "array-contains", currentUid), limit(100));
+    currentUnsub = onSnapshot(
       q,
       (snapshot) => {
+        if (!active) return;
         const chats: DirectChat[] = [];
         snapshot.forEach((docSnap) => {
-          chats.push(docSnap.data() as DirectChat);
+          const data = docSnap.data() as DirectChat;
+          chats.push({ ...data, id: data.id || docSnap.id });
         });
         chats.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         callback(chats);
       },
       (err) => {
-        console.warn("Direct chats subscription query notice:", err?.message || err);
+        console.warn("Direct chats subscription query notice, switching to fallback:", err?.message || err);
+        attachFallback();
       }
     );
   } catch (err) {
     console.warn("Error setting up direct chats subscription:", err);
-    return () => {};
+    attachFallback();
   }
+
+  return () => {
+    active = false;
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+  };
 };
 
 export const subscribeToDirectMessages = (

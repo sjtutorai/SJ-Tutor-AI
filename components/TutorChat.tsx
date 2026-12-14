@@ -282,6 +282,7 @@ interface TutorChatProps {
 interface ExtendedChatMessage extends ChatMessage {
   id: string;
   isStreaming?: boolean;
+  hasError?: boolean;
   liked?: boolean;
   disliked?: boolean;
   suggestions?: string[];
@@ -363,10 +364,10 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     return window.innerWidth >= 1024;
   });
 
-  // Stable Firestore document ID for this AI Tutor session
-  const [currentSessionId, setCurrentSessionId] = useState<string>(() => {
+  // Firestore document ID is created lazily ONLY after the user sends a message and the AI answers
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(() => {
     if (activeSessionId) return activeSessionId;
-    return createFirestoreHistoryId(userId);
+    return null;
   });
 
   const [sessionTitle, setSessionTitle] = useState<string>(() => {
@@ -401,7 +402,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
   });
 
   const messagesRef = useRef<ExtendedChatMessage[]>(messages);
-  const currentSessionIdRef = useRef<string>(currentSessionId);
+  const currentSessionIdRef = useRef<string | null>(currentSessionId);
   const sessionTitleRef = useRef<string>(sessionTitle);
 
   useEffect(() => {
@@ -422,7 +423,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
   useEffect(() => {
     if (newChatNonce !== lastHandledNonceRef.current) {
       lastHandledNonceRef.current = newChatNonce;
-      const freshId = activeSessionId || createFirestoreHistoryId(userId);
+      const freshId = activeSessionId || null;
       currentSessionIdRef.current = freshId;
       setCurrentSessionId(freshId);
       const defaultTitle = `${subject} (${grade})`;
@@ -436,6 +437,18 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       } catch {
         // ignore
       }
+      return;
+    }
+
+    if (!activeSessionId && currentSessionIdRef.current !== null) {
+      currentSessionIdRef.current = null;
+      setCurrentSessionId(null);
+      const defaultTitle = `${subject} (${grade})`;
+      setSessionTitle(defaultTitle);
+      sessionTitleRef.current = defaultTitle;
+      const freshWelcome: ExtendedChatMessage[] = [createWelcomeMessage()];
+      messagesRef.current = freshWelcome;
+      setMessages(freshWelcome);
       return;
     }
 
@@ -471,17 +484,48 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     }
   }, [activeSessionId, initialMessages, recentSessions, newChatNonce, userId, subject, grade, createWelcomeMessage]);
 
-  // Auto-save active chat silently in background
+  // Only persist & mint a Firestore ID after the user typed/sent something AND the AI finished answering
+  const hasCompletedAiAnswer = useCallback((msgs: ExtendedChatMessage[]): boolean => {
+    let seenUserMessage = false;
+    for (const m of msgs) {
+      if (
+        m.role === 'user' &&
+        (m.text.trim().length > 0 || (Array.isArray(m.images) && m.images.length > 0))
+      ) {
+        seenUserMessage = true;
+        continue;
+      }
+      if (
+        seenUserMessage &&
+        m.role === 'model' &&
+        !m.isStreaming &&
+        !m.hasError &&
+        m.text.trim().length > 0
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }, []);
+
+  // Auto-save active chat silently in background ONLY after the AI has answered
   const performAutoSave = useCallback(
     (msgs: ExtendedChatMessage[]) => {
-      if (msgs.length <= 1) return;
+      if (!hasCompletedAiAnswer(msgs)) return;
+
+      let sid = currentSessionIdRef.current;
+      if (!sid) {
+        sid = createFirestoreHistoryId(userId);
+        currentSessionIdRef.current = sid;
+        setCurrentSessionId(sid);
+      }
 
       const derivedTitle = generateSessionTitleFromChat(msgs, subject, grade);
       setSessionTitle(derivedTitle);
       sessionTitleRef.current = derivedTitle;
 
       const payload = {
-        sessionId: currentSessionIdRef.current,
+        sessionId: sid,
         sessionTitle: derivedTitle,
         messages: msgs,
         lastUpdated: Date.now(),
@@ -495,32 +539,32 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
         // ignore quota errors
       }
 
-      onSaveSession(msgs, derivedTitle, currentSessionIdRef.current);
+      onSaveSession(msgs, derivedTitle, sid);
     },
-    [subject, grade, onSaveSession]
+    [hasCompletedAiAnswer, userId, subject, grade, onSaveSession]
   );
 
   useEffect(() => {
-    if (messages.length > 1) {
+    if (hasCompletedAiAnswer(messages)) {
       const timer = setTimeout(() => {
         performAutoSave(messages);
-      }, 1000);
+      }, 800);
       return () => clearTimeout(timer);
     }
-  }, [messages, performAutoSave]);
+  }, [messages, hasCompletedAiAnswer, performAutoSave]);
 
   useEffect(() => {
     const interval = setInterval(() => {
-      if (messagesRef.current.length > 1) {
+      if (hasCompletedAiAnswer(messagesRef.current)) {
         performAutoSave(messagesRef.current);
       }
     }, 10000);
     return () => clearInterval(interval);
-  }, [performAutoSave]);
+  }, [hasCompletedAiAnswer, performAutoSave]);
 
   useEffect(() => {
     const handleBeforeUnload = () => {
-      if (messagesRef.current.length > 1) {
+      if (hasCompletedAiAnswer(messagesRef.current) && currentSessionIdRef.current) {
         const derivedTitle = generateSessionTitleFromChat(messagesRef.current, subject, grade);
         const payload = {
           sessionId: currentSessionIdRef.current,
@@ -543,7 +587,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       handleBeforeUnload();
     };
-  }, [subject, grade]);
+  }, [hasCompletedAiAnswer, subject, grade]);
 
   // Input & generation states
   const [input, setInput] = useState('');
@@ -718,7 +762,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
   };
 
   const handleStartNewSession = () => {
-    const hadConversation = messagesRef.current.length > 1;
+    const hadCompletedConversation = hasCompletedAiAnswer(messagesRef.current);
 
     if (isGeneratingRef.current) {
       isGeneratingRef.current = false;
@@ -736,14 +780,15 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     setInput('');
     setAttachedFiles([]);
 
-    if (hadConversation) {
+    if (hadCompletedConversation) {
+      const prevId = currentSessionIdRef.current || createFirestoreHistoryId(userId);
       const derivedTitle = generateSessionTitleFromChat(messagesRef.current, subject, grade);
-      onSaveSession(messagesRef.current, derivedTitle, currentSessionIdRef.current, true);
+      onSaveSession(messagesRef.current, derivedTitle, prevId, true);
     }
 
-    const newId = createFirestoreHistoryId(userId);
-    currentSessionIdRef.current = newId;
-    setCurrentSessionId(newId);
+    // Stay on clean /tutor URL until the user asks something and the AI answers
+    currentSessionIdRef.current = null;
+    setCurrentSessionId(null);
 
     const defaultTitle = `${subject} (${grade})`;
     sessionTitleRef.current = defaultTitle;
@@ -759,8 +804,8 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       // ignore
     }
 
-    if (onSelectSession) onSelectSession(newId);
-    if (onNewSession) onNewSession(newId);
+    if (onSelectSession) onSelectSession(null);
+    if (onNewSession) onNewSession(undefined);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setIsSidebarOpen(false);
     }
@@ -981,24 +1026,28 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
                   ...m,
                   text: 'Something went wrong while generating the reply. Please try again.',
                   isStreaming: false,
+                  hasError: true,
                 }
               : m
           )
         );
       } else {
         const smartSuggestions = generateSmartSuggestionsForTopic(textToSend, accumulatedText);
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === modelMessageId
-              ? {
-                  ...m,
-                  text: accumulatedText,
-                  isStreaming: false,
-                  suggestions: smartSuggestions,
-                }
-              : m
-          )
+        const finalizedMessages = messagesRef.current.map((m) =>
+          m.id === modelMessageId
+            ? {
+                ...m,
+                text: accumulatedText,
+                isStreaming: false,
+                hasError: false,
+                suggestions: smartSuggestions,
+              }
+            : m
         );
+        messagesRef.current = finalizedMessages;
+        setMessages(finalizedMessages);
+        // Immediately create Firestore ID & /tutor/<firestoreId> URL now that AI has answered
+        performAutoSave(finalizedMessages);
       }
     } catch (err: any) {
       console.error('Streaming error:', err);
@@ -1010,7 +1059,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
 
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === modelMessageId ? { ...m, text: errorText, isStreaming: false } : m
+          m.id === modelMessageId ? { ...m, text: errorText, isStreaming: false, hasError: true } : m
         )
       );
     } finally {

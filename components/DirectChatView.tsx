@@ -20,7 +20,8 @@ import {
   clearDirectChatForUserInFirestore,
   deleteDirectMessageInFirestore,
   toggleDirectMessageReactionInFirestore,
-  getDirectChatId
+  getDirectChatId,
+  getFriendshipId
 } from "../utils/firebaseUtils";
 import { initiateDirectCall } from "../services/webrtcService";
 import { useNotifications } from "./NotificationContext";
@@ -73,7 +74,8 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
   onStartDirectCall,
 }) => {
   const { triggerToast, sendNotification } = useNotifications();
-  const currentUid = user?.uid || "guest";
+  const activeUserUid: string | null = user?.uid || null;
+  const currentUid = activeUserUid || "guest";
   const currentName = userProfile?.displayName || "Scholar User";
   const currentPhoto = userProfile?.photoURL || "";
 
@@ -88,6 +90,7 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
 
   // Friendships State
   const [friendships, setFriendships] = useState<Friendship[]>([]);
+  const [sendingRequestToUid, setSendingRequestToUid] = useState<string | null>(null);
 
   // User Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -186,23 +189,23 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // 1. Subscribe to Friendships
+  // 1. Subscribe to Friendships (primitive UID dependency prevents listener teardown on parent re-renders)
   useEffect(() => {
-    if (!user) return;
-    const unsubscribe = subscribeToUserFriendships(user.uid, (data) => {
+    if (!activeUserUid) return;
+    const unsubscribe = subscribeToUserFriendships(activeUserUid, (data) => {
       setFriendships(data);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [activeUserUid]);
 
   // 2. Subscribe to Direct Chats
   useEffect(() => {
-    if (!user) return;
-    const unsubscribe = subscribeToUserDirectChats(user.uid, (data) => {
+    if (!activeUserUid) return;
+    const unsubscribe = subscribeToUserDirectChats(activeUserUid, (data) => {
       setDirectChats(data);
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [activeUserUid]);
 
   // 3. Subscribe to Messages in Active Chat
   useEffect(() => {
@@ -212,12 +215,12 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
     }
     const unsubscribe = subscribeToDirectMessages(activeChatId, (data) => {
       setMessages(data);
-      if (user) {
-        clearDirectChatUnreadInFirestore(activeChatId, user.uid);
+      if (activeUserUid) {
+        clearDirectChatUnreadInFirestore(activeChatId, activeUserUid);
       }
     });
     return () => unsubscribe();
-  }, [activeChatId, user]);
+  }, [activeChatId, activeUserUid]);
 
   // Auto-scroll to bottom of messages
   useEffect(() => {
@@ -237,21 +240,21 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
 
   // Handle Initial Target User (e.g. passed from Profile or Leaderboard)
   useEffect(() => {
-    if (initialTargetUser && user) {
+    if (initialTargetUser && activeUserUid) {
       handleStartDirectChat(initialTargetUser);
     }
-  }, [initialTargetUser, user]);
+  }, [initialTargetUser, activeUserUid]);
 
   // Search Users Handler
   const handleSearchUsers = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!user) {
+    if (!activeUserUid) {
       onOpenAuthModal();
       return;
     }
     setIsSearching(true);
     try {
-      const results = await searchUsersInFirestore(searchQuery, user.uid);
+      const results = await searchUsersInFirestore(searchQuery, activeUserUid);
       setSearchResults(results);
     } catch (err) {
       console.error("Error searching users:", err);
@@ -262,36 +265,80 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
 
   // Auto-search on opening Add Friend tab or when search query changes
   useEffect(() => {
-    if (activeTab === "add_friend" && user) {
+    if (activeTab === "add_friend" && activeUserUid) {
       handleSearchUsers();
     }
-  }, [activeTab, searchQuery, user]);
+  }, [activeTab, searchQuery, activeUserUid]);
 
-  // Send Friend Request
+  // Send Friend Request (with optimistic UI update & rollback on error)
   const handleSendFriendRequest = async (targetUser: any) => {
-    if (!user) {
+    if (!activeUserUid) {
       onOpenAuthModal();
       return;
     }
-    const success = await sendFriendRequestInFirestore(user.uid, userProfile, targetUser);
-    if (success) {
-      triggerToast("Friend Request Sent! 🎉", `Invitation sent to ${targetUser.displayName}.`, "Important Alerts");
-      // Notify recipient via system notification
-      sendNotification(
-        "New Friend Request 🤝",
-        `${userProfile.displayName || "A fellow student"} sent you a friend request on SJ Tutor AI!`,
-        "Important Alerts",
-        targetUser.uid
-      ).catch(() => {});
-    } else {
-      triggerToast("Request Failed", "Could not send request at this time.", "Important Alerts");
+    if (!targetUser?.uid || sendingRequestToUid === targetUser.uid) return;
+
+    const friendshipId = getFriendshipId(activeUserUid, targetUser.uid);
+    const optimisticFriendship: Friendship = {
+      id: friendshipId,
+      users: [activeUserUid, targetUser.uid],
+      status: "pending",
+      requestedBy: activeUserUid,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      userDetails: {
+        [activeUserUid]: {
+          uid: activeUserUid,
+          displayName: userProfile.displayName || "Student",
+          photoURL: userProfile.photoURL || "",
+          email: "",
+          registrationNumber: userProfile.registrationNumber || "",
+          institution: userProfile.institution || "",
+          grade: userProfile.grade || "",
+        },
+        [targetUser.uid]: {
+          uid: targetUser.uid,
+          displayName: targetUser.displayName || "Student",
+          photoURL: targetUser.photoURL || "",
+          email: targetUser.email || "",
+          registrationNumber: targetUser.registrationNumber || "",
+        },
+      },
+    };
+
+    setSendingRequestToUid(targetUser.uid);
+    setFriendships((prev) => [
+      optimisticFriendship,
+      ...prev.filter((f) => f.id !== friendshipId),
+    ]);
+
+    try {
+      const success = await sendFriendRequestInFirestore(activeUserUid, userProfile, targetUser);
+      if (success) {
+        triggerToast("Friend Request Sent! 🎉", `Invitation sent to ${targetUser.displayName}.`, "Important Alerts");
+        // Notify recipient via system notification
+        sendNotification(
+          "New Friend Request 🤝",
+          `${userProfile.displayName || "A fellow student"} sent you a friend request on SJ Tutor AI!`,
+          "Important Alerts",
+          targetUser.uid
+        ).catch(() => {});
+      } else {
+        setFriendships((prev) => prev.filter((f) => f.id !== friendshipId));
+        triggerToast("Request Failed", "Could not send request right now. Please check your connection and try again.", "Important Alerts");
+      }
+    } finally {
+      setSendingRequestToUid(null);
     }
   };
 
   // Accept Friend Request
   const handleAcceptRequest = async (friendship: Friendship) => {
-    if (!user) return;
-    const success = await acceptFriendRequestInFirestore(friendship.id, user.uid);
+    if (!activeUserUid) return;
+    setFriendships((prev) =>
+      prev.map((f) => (f.id === friendship.id ? { ...f, status: "accepted", updatedAt: Date.now() } : f))
+    );
+    const success = await acceptFriendRequestInFirestore(friendship.id, activeUserUid);
     if (success) {
       const requesterName = friendship.userDetails?.[friendship.requestedBy]?.displayName || "Friend";
       triggerToast("Friend Request Accepted! 🤝", `You are now connected with ${requesterName}.`, "Important Alerts");
@@ -305,14 +352,24 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
       ).catch(() => {});
 
       setActiveTab("chats");
+    } else {
+      setFriendships((prev) =>
+        prev.map((f) => (f.id === friendship.id ? { ...f, status: "pending" } : f))
+      );
+      triggerToast("Accept Failed", "Could not accept request. Please try again.", "Important Alerts");
     }
   };
 
-  // Decline / Remove Friend
+  // Decline / Cancel / Remove Friend
   const handleDeclineOrRemove = async (friendshipId: string, name: string) => {
+    const previous = friendships;
+    setFriendships((prev) => prev.filter((f) => f.id !== friendshipId));
     const success = await declineOrRemoveFriendInFirestore(friendshipId);
     if (success) {
-      triggerToast("Connection Removed", `Friend connection with ${name} was updated.`, "Important Alerts");
+      triggerToast("Connection Updated", `Friend request with ${name} was removed.`, "Important Alerts");
+    } else {
+      setFriendships(previous);
+      triggerToast("Update Failed", "Could not update request. Please try again.", "Important Alerts");
     }
   };
 
@@ -588,11 +645,14 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
 
   // Computed Lists
   const pendingRequests = friendships.filter(
-    (f) => f.status === "pending" && f.requestedBy !== user?.uid
+    (f) => f.status === "pending" && f.requestedBy !== activeUserUid
+  );
+  const sentRequests = friendships.filter(
+    (f) => f.status === "pending" && f.requestedBy === activeUserUid
   );
   const acceptedFriends = friendships.filter((f) => f.status === "accepted");
   const acceptedFriendUids = new Set(
-    acceptedFriends.flatMap((f) => f.users).filter((uid) => uid !== user?.uid)
+    acceptedFriends.flatMap((f) => f.users).filter((uid) => uid !== activeUserUid)
   );
 
   const activeDirectChats = directChats.filter((chat) => {
@@ -954,23 +1014,32 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                         {isFriend ? (
                           <button
                             onClick={() => handleStartDirectChat(st)}
-                            className="px-3 py-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold rounded-xl flex items-center gap-1"
+                            className="px-3 py-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold rounded-xl flex items-center gap-1 cursor-pointer"
                           >
                             <UserCheck className="w-3.5 h-3.5" />
                             <span>Friends</span>
                           </button>
+                        ) : isPending && existingFriendship?.requestedBy !== activeUserUid ? (
+                          <button
+                            onClick={() => existingFriendship && handleAcceptRequest(existingFriendship)}
+                            className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Accept</span>
+                          </button>
                         ) : isPending ? (
                           <span className="px-3 py-1.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-semibold rounded-xl flex items-center gap-1">
                             <Clock className="w-3 h-3" />
-                            <span>Pending</span>
+                            <span>Sent</span>
                           </span>
                         ) : (
                           <button
                             onClick={() => handleSendFriendRequest(st)}
-                            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl transition-all flex items-center gap-1"
+                            disabled={sendingRequestToUid === st.uid}
+                            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 text-xs font-bold rounded-xl transition-all flex items-center gap-1 cursor-pointer"
                           >
                             <UserPlus className="w-3.5 h-3.5" />
-                            <span>Add</span>
+                            <span>{sendingRequestToUid === st.uid ? "Sending..." : "Add"}</span>
                           </button>
                         )}
                       </div>
@@ -984,54 +1053,117 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           {/* TAB 4: Incoming & Sent Requests */}
           {activeTab === "requests" && (
             <div className="flex-1 min-h-0 flex flex-col p-4">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3">Incoming Friend Requests</h3>
-              
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-3 custom-scrollbar scroll-smooth overscroll-contain">
-                {pendingRequests.length === 0 ? (
-                  <div className="text-center py-8 text-xs text-slate-500">No pending friend requests.</div>
-                ) : (
-                  pendingRequests.map((req) => {
-                    const reqUser = req.userDetails?.[req.requestedBy] || { displayName: "Student", photoURL: "" };
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-5 custom-scrollbar scroll-smooth overscroll-contain">
+                {/* Incoming Requests */}
+                <div>
+                  <div className="flex items-center justify-between mb-2.5">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Incoming Requests ({pendingRequests.length})
+                    </h3>
+                  </div>
+                  {pendingRequests.length === 0 ? (
+                    <div className="text-center py-5 px-3 rounded-2xl bg-slate-100/70 dark:bg-slate-800/40 text-xs text-slate-500">
+                      No incoming friend requests.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {pendingRequests.map((req) => {
+                        const reqUser = req.userDetails?.[req.requestedBy] || { displayName: "Student", photoURL: "" };
 
-                    return (
-                      <div
-                        key={req.id}
-                        className="p-3 bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold flex items-center justify-center overflow-hidden shrink-0">
-                            {reqUser.photoURL ? (
-                              <img src={reqUser.photoURL} alt={reqUser.displayName || 'Student'} className="w-full h-full object-cover" />
-                            ) : (
-                              (reqUser.displayName?.charAt(0) || 'S').toUpperCase()
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{reqUser.displayName}</h4>
-                            <p className="text-[10px] text-slate-400">Wants to connect with you</p>
-                          </div>
-                        </div>
+                        return (
+                          <div
+                            key={req.id}
+                            className="p-3 bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold flex items-center justify-center overflow-hidden shrink-0">
+                                {reqUser.photoURL ? (
+                                  <img src={reqUser.photoURL} alt={reqUser.displayName || 'Student'} className="w-full h-full object-cover" />
+                                ) : (
+                                  (reqUser.displayName?.charAt(0) || 'S').toUpperCase()
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{reqUser.displayName}</h4>
+                                <p className="text-[10px] text-slate-400">Wants to connect with you</p>
+                              </div>
+                            </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            onClick={() => handleAcceptRequest(req)}
-                            className="p-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition-all"
-                            title="Accept"
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                onClick={() => handleAcceptRequest(req)}
+                                className="p-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition-all cursor-pointer"
+                                title="Accept"
+                              >
+                                <Check className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => handleDeclineOrRemove(req.id, reqUser.displayName)}
+                                className="p-2 bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-rose-500 hover:text-white transition-all cursor-pointer"
+                                title="Decline"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Sent Requests */}
+                <div>
+                  <div className="flex items-center justify-between mb-2.5">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Sent Requests ({sentRequests.length})
+                    </h3>
+                  </div>
+                  {sentRequests.length === 0 ? (
+                    <div className="text-center py-5 px-3 rounded-2xl bg-slate-100/70 dark:bg-slate-800/40 text-xs text-slate-500">
+                      No pending sent requests.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {sentRequests.map((req) => {
+                        const targetUid = req.users.find((u) => u !== activeUserUid) || "";
+                        const targetDetails = req.userDetails?.[targetUid] || { displayName: "Student", photoURL: "" };
+
+                        return (
+                          <div
+                            key={req.id}
+                            className="p-3 bg-white dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 rounded-2xl flex items-center justify-between gap-3"
                           >
-                            <Check className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeclineOrRemove(req.id, reqUser.displayName)}
-                            className="p-2 bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-rose-500 hover:text-white transition-all"
-                            title="Decline"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-10 h-10 rounded-xl bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold flex items-center justify-center overflow-hidden shrink-0">
+                                {targetDetails.photoURL ? (
+                                  <img src={targetDetails.photoURL} alt={targetDetails.displayName || 'Student'} className="w-full h-full object-cover" />
+                                ) : (
+                                  (targetDetails.displayName?.charAt(0) || 'S').toUpperCase()
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{targetDetails.displayName}</h4>
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  <span>Waiting for approval</span>
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={() => handleDeclineOrRemove(req.id, targetDetails.displayName)}
+                              className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-rose-500 hover:text-white text-[11px] font-semibold rounded-xl transition-all cursor-pointer shrink-0"
+                              title="Cancel request"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
