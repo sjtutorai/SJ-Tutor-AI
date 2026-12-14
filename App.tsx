@@ -1502,22 +1502,43 @@ const App: React.FC = () => {
     const settings = SettingsService.getSettings();
     const currentTheme = settings.appearance.theme;
     let nextTheme: "Light" | "Dark" | "System" = "Dark";
-    
+
     if (currentTheme === "Light" || (currentTheme === "System" && !window.matchMedia("(prefers-color-scheme: dark)").matches)) {
       nextTheme = "Dark";
     } else {
       nextTheme = "Light";
     }
 
-    SettingsService.updateSettings({
-      appearance: {
-        ...settings.appearance,
-        theme: nextTheme
-      }
-    });
+    const now = Date.now();
+    const updatedSettings = SettingsService.updateSettings(
+      {
+        appearance: {
+          ...settings.appearance,
+          theme: nextTheme,
+        },
+      },
+      { updatedAt: now }
+    );
+    lastRemoteSettingsSigRef.current = JSON.stringify(updatedSettings);
+
+    setUserProfile((prev) => ({
+      ...prev,
+      userSettings: updatedSettings,
+    }));
+
+    const targetUid = user?.uid || userProfile.uid || userProfile.sjTutorId;
+    if (targetUid) {
+      saveProfileToFirestore(targetUid, {
+        userSettings: updatedSettings,
+        settingsUpdatedAt: now,
+      } as any).catch((err) => {
+        console.warn("Could not persist theme toggle to Firestore:", err);
+      });
+    }
   };
 
-  // Theme Management
+  // Theme & Personalization Management (persists across reloads & Rewards Store themes)
+  const equippedStoreTheme = gamificationProfile?.equippedRewards?.profile_theme || null;
   useEffect(() => {
     const applyTheme = () => {
       const settings = SettingsService.getSettings();
@@ -1537,6 +1558,12 @@ const App: React.FC = () => {
         root.classList.add("dark");
       } else {
         root.classList.remove("dark");
+      }
+
+      if (equippedStoreTheme) {
+        root.setAttribute("data-store-theme", equippedStoreTheme);
+      } else {
+        root.removeAttribute("data-store-theme");
       }
 
       const palette = THEME_COLORS[primaryColorName] || THEME_COLORS["Sapphire"];
@@ -1569,7 +1596,7 @@ const App: React.FC = () => {
       window.removeEventListener("settings-changed", applyTheme);
       mediaQuery.removeEventListener("change", handleSystemChange);
     };
-  }, []);
+  }, [equippedStoreTheme]);
 
   // Auto-fill grade & language from Settings (fallback to profile) when switching modes or updating Settings
   useEffect(() => {
@@ -1842,36 +1869,60 @@ const App: React.FC = () => {
                 console.debug("Snapshot cache save notice:", err);
               }
 
-              // Hydrate cross-device userSettings + grade + language from Firestore without write-back loops
+              // Hydrate cross-device userSettings + grade + language from Firestore without overwriting newer local personalization
               const remoteLearningGrade =
                 fsData.userSettings?.learning?.grade || fullProfile.grade || "";
               const remoteLearningLanguage =
                 fsData.userSettings?.learning?.language || fullProfile.language || "";
+              const remoteSettingsUpdatedAt = Number(fsData.settingsUpdatedAt || 0);
+              const localSettingsUpdatedAt = SettingsService.getLastUpdatedAt();
+              const localHasNewerPersonalization =
+                localSettingsUpdatedAt > 0 && localSettingsUpdatedAt > remoteSettingsUpdatedAt;
 
-              const remoteSettingsPayload = fsData.userSettings && typeof fsData.userSettings === "object"
-                ? {
-                    ...fsData.userSettings,
-                    learning: {
-                      ...(fsData.userSettings.learning || {}),
-                      ...(remoteLearningGrade ? { grade: remoteLearningGrade } : {}),
-                      ...(remoteLearningLanguage ? { language: remoteLearningLanguage } : {}),
-                    },
-                  }
-                : (remoteLearningGrade || remoteLearningLanguage)
-                ? {
-                    learning: {
-                      ...SettingsService.getSettings().learning,
-                      ...(remoteLearningGrade ? { grade: remoteLearningGrade } : {}),
-                      ...(remoteLearningLanguage ? { language: remoteLearningLanguage } : {}),
-                    },
-                  }
-                : null;
+              if (localHasNewerPersonalization) {
+                const currentLocal = SettingsService.getSettings();
+                const mergedToPush = {
+                  ...currentLocal,
+                  learning: {
+                    ...currentLocal.learning,
+                    grade: currentLocal.learning.grade || remoteLearningGrade || fullProfile.grade || "",
+                    language: currentLocal.learning.language || remoteLearningLanguage || fullProfile.language || "English",
+                  },
+                };
+                lastRemoteSettingsSigRef.current = JSON.stringify(mergedToPush);
+                saveProfileToFirestore(targetUid, {
+                  userSettings: mergedToPush,
+                  settingsUpdatedAt: localSettingsUpdatedAt,
+                } as any).catch(() => {});
+              } else {
+                const remoteSettingsPayload = fsData.userSettings && typeof fsData.userSettings === "object"
+                  ? {
+                      ...fsData.userSettings,
+                      learning: {
+                        ...(fsData.userSettings.learning || {}),
+                        ...(remoteLearningGrade ? { grade: remoteLearningGrade } : {}),
+                        ...(remoteLearningLanguage ? { language: remoteLearningLanguage } : {}),
+                      },
+                    }
+                  : (remoteLearningGrade || remoteLearningLanguage)
+                  ? {
+                      learning: {
+                        ...SettingsService.getSettings().learning,
+                        ...(remoteLearningGrade ? { grade: remoteLearningGrade } : {}),
+                        ...(remoteLearningLanguage ? { language: remoteLearningLanguage } : {}),
+                      },
+                    }
+                  : null;
 
-              if (remoteSettingsPayload) {
-                const remoteSig = JSON.stringify(remoteSettingsPayload);
-                if (remoteSig !== lastRemoteSettingsSigRef.current) {
-                  lastRemoteSettingsSigRef.current = remoteSig;
-                  SettingsService.updateSettings(remoteSettingsPayload);
+                if (remoteSettingsPayload) {
+                  const remoteSig = JSON.stringify(remoteSettingsPayload);
+                  if (remoteSig !== lastRemoteSettingsSigRef.current) {
+                    lastRemoteSettingsSigRef.current = remoteSig;
+                    SettingsService.updateSettings(remoteSettingsPayload, {
+                      updatedAt: remoteSettingsUpdatedAt || Date.now(),
+                      fromRemote: true,
+                    });
+                  }
                 }
               }
 
@@ -1966,8 +2017,18 @@ const App: React.FC = () => {
 
             const resolvedProfGrade = userProf.userSettings?.learning?.grade || userProf.grade;
             const resolvedProfLang = userProf.userSettings?.learning?.language || userProf.language;
+            const remoteProfSettingsUpdatedAt = Number((userProf as any).settingsUpdatedAt || 0);
+            const localSettingsUpdatedAtOnBoot = SettingsService.getLastUpdatedAt();
 
-            if (userProf.userSettings && typeof userProf.userSettings === 'object') {
+            if (localSettingsUpdatedAtOnBoot > 0 && localSettingsUpdatedAtOnBoot > remoteProfSettingsUpdatedAt) {
+              // Preserve newer local personalization across reloads & sync it up to Firestore for other devices
+              const currentLocalSettings = SettingsService.getSettings();
+              lastRemoteSettingsSigRef.current = JSON.stringify(currentLocalSettings);
+              saveProfileToFirestore(currentUser.uid, {
+                userSettings: currentLocalSettings,
+                settingsUpdatedAt: localSettingsUpdatedAtOnBoot,
+              } as any).catch(() => {});
+            } else if (userProf.userSettings && typeof userProf.userSettings === 'object') {
               const mergedSettingsPayload = {
                 ...userProf.userSettings,
                 learning: {
@@ -1977,15 +2038,21 @@ const App: React.FC = () => {
                 },
               };
               lastRemoteSettingsSigRef.current = JSON.stringify(mergedSettingsPayload);
-              SettingsService.updateSettings(mergedSettingsPayload);
-            } else if (resolvedProfLang || resolvedProfGrade) {
-              SettingsService.updateSettings({
-                learning: {
-                  ...SettingsService.getSettings().learning,
-                  ...(resolvedProfLang ? { language: resolvedProfLang } : {}),
-                  ...(resolvedProfGrade ? { grade: resolvedProfGrade } : {}),
-                }
+              SettingsService.updateSettings(mergedSettingsPayload, {
+                updatedAt: remoteProfSettingsUpdatedAt || Date.now(),
+                fromRemote: true,
               });
+            } else if (resolvedProfLang || resolvedProfGrade) {
+              SettingsService.updateSettings(
+                {
+                  learning: {
+                    ...SettingsService.getSettings().learning,
+                    ...(resolvedProfLang ? { language: resolvedProfLang } : {}),
+                    ...(resolvedProfGrade ? { grade: resolvedProfGrade } : {}),
+                  },
+                },
+                { updatedAt: remoteProfSettingsUpdatedAt || localSettingsUpdatedAtOnBoot || Date.now(), fromRemote: true }
+              );
             }
 
             if (resolvedProfLang || resolvedProfGrade) {
@@ -2413,19 +2480,24 @@ const App: React.FC = () => {
     newProfile: UserProfile,
     redirectDashboard = false,
   ) => {
+    const settingsNow = Date.now();
     if (newProfile.userSettings && typeof newProfile.userSettings === "object") {
-      SettingsService.updateSettings(newProfile.userSettings);
+      SettingsService.updateSettings(newProfile.userSettings, { updatedAt: settingsNow });
     } else if (newProfile.grade || newProfile.language) {
-      SettingsService.updateSettings({
-        learning: {
-          ...SettingsService.getSettings().learning,
-          ...(newProfile.grade ? { grade: newProfile.grade } : {}),
-          ...(newProfile.language ? { language: newProfile.language } : {}),
+      SettingsService.updateSettings(
+        {
+          learning: {
+            ...SettingsService.getSettings().learning,
+            ...(newProfile.grade ? { grade: newProfile.grade } : {}),
+            ...(newProfile.language ? { language: newProfile.language } : {}),
+          },
         },
-      });
+        { updatedAt: settingsNow }
+      );
     }
 
     const latestSettings = SettingsService.getSettings();
+    lastRemoteSettingsSigRef.current = JSON.stringify(latestSettings);
     const effectiveGrade =
       newProfile.userSettings?.learning?.grade ||
       newProfile.grade ||
@@ -2471,7 +2543,10 @@ const App: React.FC = () => {
       } catch (storageErr) {
         console.warn("Could not update local session cache on profile save:", storageErr);
       }
-      await saveProfileToFirestore(targetUid, fullSaved);
+      await saveProfileToFirestore(targetUid, {
+        ...fullSaved,
+        settingsUpdatedAt: settingsNow,
+      } as any);
     }
   };
 
@@ -2548,17 +2623,23 @@ const App: React.FC = () => {
         }));
       }
 
-      const currentAppearance = SettingsService.getSettings().appearance;
-      SettingsService.updateSettings({
-        appearance: {
-          ...currentAppearance,
-          theme: "Light",
-          primaryColor:
-            currentAppearance.primaryColor === "Gold"
-              ? "Sapphire"
-              : currentAppearance.primaryColor || "Sapphire",
-        },
-      });
+      if (remoteProfile?.userSettings && typeof remoteProfile.userSettings === "object") {
+        lastRemoteSettingsSigRef.current = JSON.stringify(remoteProfile.userSettings);
+        SettingsService.updateSettings(remoteProfile.userSettings, {
+          updatedAt: Number(remoteProfile.settingsUpdatedAt || Date.now()),
+          fromRemote: true,
+        });
+      } else {
+        const currentAppearance = SettingsService.getSettings().appearance;
+        if (currentAppearance.primaryColor === "Gold" && !localStorage.getItem("sjtutor_theme_color_customized")) {
+          SettingsService.updateSettings({
+            appearance: {
+              ...currentAppearance,
+              primaryColor: "Sapphire",
+            },
+          });
+        }
+      }
 
       setTransitionStudentName(mergedProfile.displayName || "Student");
       setShowDashboardTransition(true);
@@ -2574,17 +2655,13 @@ const App: React.FC = () => {
           isRegisteredInFirestore: true,
         };
         setUserProfile(mergedProfile as any);
-        const currentAppearance = SettingsService.getSettings().appearance;
-        SettingsService.updateSettings({
-          appearance: {
-            ...currentAppearance,
-            theme: "Light",
-            primaryColor:
-              currentAppearance.primaryColor === "Gold"
-                ? "Sapphire"
-                : currentAppearance.primaryColor || "Sapphire",
-          },
-        });
+        if (userProf.userSettings && typeof userProf.userSettings === "object") {
+          lastRemoteSettingsSigRef.current = JSON.stringify(userProf.userSettings);
+          SettingsService.updateSettings(userProf.userSettings, {
+            updatedAt: Number((userProf as any).settingsUpdatedAt || Date.now()),
+            fromRemote: true,
+          });
+        }
         setTransitionStudentName(mergedProfile.displayName || "Student");
         setShowDashboardTransition(true);
         if (!userProf.hasCompletedOnboarding) {

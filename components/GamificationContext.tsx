@@ -438,11 +438,16 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       identityRef.current = identity;
       setActiveIdentity(identity);
 
-      // Immediately seed from local cache if available so XP/Coins appear instantaneously
+      // Immediately seed from local cache if available so XP/Coins/Level appear instantaneously
+      let localCachedSnapshot: Partial<GamificationProfileState> | undefined =
+        profileRef.current?.uid === identity.uid ? profileRef.current : undefined;
       try {
         const cachedRaw = localStorage.getItem(`sjtutor_gamification_profile_${identity.uid}`);
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw) as Partial<GamificationProfileState>;
+          localCachedSnapshot = localCachedSnapshot
+            ? buildMergedProfileFromSnapshot(identity, cached, localCachedSnapshot as GamificationProfileState)
+            : cached;
           setProfile((prev) => buildMergedProfileFromSnapshot(identity, cached, prev));
         }
       } catch {
@@ -451,8 +456,20 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       setIsLoading(true);
       try {
-        const [res, firestoreTxs, firestoreRedemptions] = await Promise.all([
-          syncGamificationProfile(identity),
+        // Hydrate immediately from Firestore in parallel so fresh/other devices see LVL 3 right away
+        const firestoreSnapPromise = readFirestoreGamificationSnapshot(identity.uid).then((snap) => {
+          if (snap) {
+            setProfile((prev) => buildMergedProfileFromSnapshot(identity, snap, prev));
+          }
+          return snap;
+        });
+
+        const [res, firestoreSnap, firestoreTxs, firestoreRedemptions] = await Promise.all([
+          syncGamificationProfile({
+            ...identity,
+            localSnapshot: localCachedSnapshot,
+          }),
+          firestoreSnapPromise,
           readFirestoreGamificationTransactions(identity.uid, 30),
           readFirestoreRewardRedemptions(identity.uid, 60),
         ]);
@@ -467,7 +484,28 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 ).sort((a, b) => b.redeemedAt - a.redeemedAt)
               : res.profile?.redemptions,
         };
-        setProfile((prev) => buildMergedProfileFromSnapshot(identity, mergedProfileInput, prev));
+        const finalMerged = buildMergedProfileFromSnapshot(
+          identity,
+          mergedProfileInput,
+          profileRef.current?.uid === identity.uid ? profileRef.current : null
+        );
+        profileRef.current = finalMerged;
+        setProfile(finalMerged);
+
+        // If merged profile is strictly ahead of what Firestore had, push it up so every logged-in device gets it immediately
+        const remoteXpEarned = Number(firestoreSnap?.totalXpEarned || firestoreSnap?.totalXP || 0);
+        const remoteLevel = Number(firestoreSnap?.currentLevel || 1);
+        const remoteCoinsEarned = Number(firestoreSnap?.totalCoinsEarned || firestoreSnap?.availableCoins || 0);
+        const remoteAchCount = Array.isArray(firestoreSnap?.achievements) ? firestoreSnap.achievements.length : 0;
+        if (
+          finalMerged.totalXpEarned > remoteXpEarned ||
+          finalMerged.currentLevel > remoteLevel ||
+          finalMerged.totalCoinsEarned > remoteCoinsEarned ||
+          finalMerged.achievements.length > remoteAchCount
+        ) {
+          void saveGamificationStateToFirestore(finalMerged);
+        }
+
         const txMap = new Map<string, GamificationTransaction>();
         [...(res.transactions || []), ...firestoreTxs].forEach((t) => {
           if (t?.id) txMap.set(t.id, t);
@@ -503,7 +541,26 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
                   : firestoreSnap.redemptions,
             }
           : firestoreSnap;
-        setProfile((prev) => buildMergedProfileFromSnapshot(identity, mergedSnap, prev));
+        const fallbackMerged = buildMergedProfileFromSnapshot(
+          identity,
+          mergedSnap,
+          profileRef.current?.uid === identity.uid
+            ? profileRef.current
+            : (localCachedSnapshot as GamificationProfileState | null)
+        );
+        profileRef.current = fallbackMerged;
+        setProfile(fallbackMerged);
+
+        // Push local higher progress up to Firestore even when API server is restarting
+        const remoteXpEarned = Number(firestoreSnap?.totalXpEarned || firestoreSnap?.totalXP || 0);
+        const remoteLevel = Number(firestoreSnap?.currentLevel || 1);
+        if (
+          fallbackMerged.totalXpEarned > remoteXpEarned ||
+          fallbackMerged.currentLevel > remoteLevel
+        ) {
+          void saveGamificationStateToFirestore(fallbackMerged);
+        }
+
         if (firestoreTxs.length > 0) {
           setTransactions(firestoreTxs);
         }

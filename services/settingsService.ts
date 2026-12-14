@@ -76,9 +76,25 @@ export const SettingsService = {
   },
 
   /**
+   * Returns the timestamp (ms) of the last settings write on this device.
+   */
+  getLastUpdatedAt: (): number => {
+    try {
+      const raw = localStorage.getItem('sjtutor_user_settings_updated_at');
+      const parsed = raw ? Number(raw) : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
+    } catch {
+      return 0;
+    }
+  },
+
+  /**
    * Saves settings to local storage, always sanitizing sensitive privacy fields.
    */
-  saveSettings: (settings: UserSettings): void => {
+  saveSettings: (
+    settings: UserSettings,
+    options?: { updatedAt?: number; fromRemote?: boolean }
+  ): void => {
     try {
       const sanitized = {
         ...settings,
@@ -88,6 +104,11 @@ export const SettingsService = {
         localStorage.setItem('sjtutor_theme_color_customized', '1');
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+      const ts =
+        typeof options?.updatedAt === 'number' && Number.isFinite(options.updatedAt)
+          ? options.updatedAt
+          : Date.now();
+      localStorage.setItem('sjtutor_user_settings_updated_at', String(ts));
     } catch (e) {
       console.error("Failed to save settings", e);
     }
@@ -96,13 +117,16 @@ export const SettingsService = {
   /**
    * Partially updates current settings and fires settings-changed event.
    */
-  updateSettings: (partialSettings: any): void => {
+  updateSettings: (
+    partialSettings: any,
+    options?: { updatedAt?: number; fromRemote?: boolean }
+  ): UserSettings => {
     try {
       if (partialSettings?.appearance?.primaryColor) {
         localStorage.setItem('sjtutor_theme_color_customized', '1');
       }
       const current = SettingsService.getSettings();
-      const updated = {
+      const updated: UserSettings = {
         ...current,
         ...partialSettings,
         learning: { ...current.learning, ...(partialSettings.learning || {}) },
@@ -113,10 +137,12 @@ export const SettingsService = {
         privacy: sanitizePrivacy({ ...current.privacy, ...(partialSettings.privacy || {}) }),
         calls: { ...current.calls, ...(partialSettings.calls || {}) },
       };
-      SettingsService.saveSettings(updated);
+      SettingsService.saveSettings(updated, options);
       window.dispatchEvent(new Event('settings-changed'));
+      return updated;
     } catch (e) {
       console.error("Failed to update settings", e);
+      return SettingsService.getSettings();
     }
   },
 
@@ -125,6 +151,7 @@ export const SettingsService = {
    */
   resetSettings: (): UserSettings => {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('sjtutor_user_settings_updated_at');
     return DEFAULT_SETTINGS;
   },
 

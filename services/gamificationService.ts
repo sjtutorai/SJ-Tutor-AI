@@ -246,6 +246,8 @@ function extractUserDocGamificationFields(
     typeof userData.availableCoins === 'number' ||
     typeof userData.totalCoinsEarned === 'number' ||
     typeof userData.totalCoinsRedeemed === 'number' ||
+    typeof userData.currentLevel === 'number' ||
+    (Array.isArray(userData.achievements) && userData.achievements.length > 0) ||
     (userData.completedAiTasks && typeof userData.completedAiTasks === 'object');
   if (!hasAny) return undefined;
   return {
@@ -275,6 +277,25 @@ function extractUserDocGamificationFields(
         ? Math.max(1, Math.floor(userData.currentLevel))
         : undefined,
     currentRank: typeof userData.currentRank === 'string' ? userData.currentRank : undefined,
+    currentStreak:
+      typeof userData.currentStreak === 'number'
+        ? Math.max(0, Math.floor(userData.currentStreak))
+        : undefined,
+    longestStreak:
+      typeof userData.longestStreak === 'number'
+        ? Math.max(0, Math.floor(userData.longestStreak))
+        : undefined,
+    totalQuizzesCompleted:
+      typeof userData.totalQuizzesCompleted === 'number'
+        ? Math.max(0, Math.floor(userData.totalQuizzesCompleted))
+        : undefined,
+    achievements: Array.isArray(userData.achievements) ? userData.achievements : undefined,
+    inventory: Array.isArray(userData.inventory) ? userData.inventory : undefined,
+    equippedCosmetics:
+      userData.equippedCosmetics && typeof userData.equippedCosmetics === 'object'
+        ? userData.equippedCosmetics
+        : undefined,
+    ownedCosmetics: Array.isArray(userData.ownedCosmetics) ? userData.ownedCosmetics : undefined,
     equippedRewards:
       userData.equippedRewards && typeof userData.equippedRewards === 'object'
         ? userData.equippedRewards
@@ -478,7 +499,7 @@ export async function saveGamificationStateToFirestore(
 
     const primaryWrites = await Promise.allSettled([
       setDoc(profileRef, firestoreProfilePayload, { merge: true }),
-      // Mirror summary XP/Coins/Rewards on users/{uid} so cross-device views always receive updates
+      // Mirror full Level, XP, Coins, Badges & Equipped Rewards on users/{uid} so EVERY logged-in device always sees identical progress
       setDoc(
         doc(db, 'users', profile.uid),
         {
@@ -490,6 +511,13 @@ export async function saveGamificationStateToFirestore(
           totalCoinsRedeemed: firestoreProfilePayload.totalCoinsRedeemed,
           currentLevel: firestoreProfilePayload.currentLevel,
           currentRank: firestoreProfilePayload.currentRank,
+          currentStreak: firestoreProfilePayload.currentStreak,
+          longestStreak: firestoreProfilePayload.longestStreak,
+          totalQuizzesCompleted: firestoreProfilePayload.totalQuizzesCompleted,
+          achievements: firestoreProfilePayload.achievements,
+          inventory: firestoreProfilePayload.inventory,
+          equippedCosmetics: firestoreProfilePayload.equippedCosmetics,
+          ownedCosmetics: firestoreProfilePayload.ownedCosmetics,
           equippedRewards: firestoreProfilePayload.equippedRewards,
           ...(firestoreProfilePayload.selectedAvatarVariant
             ? { selectedAvatarVariant: firestoreProfilePayload.selectedAvatarVariant }
@@ -702,10 +730,24 @@ function pickHigherSnapshot(
     if (rec?.id) redMap.set(rec.id, rec);
   });
 
+  const achMap = new Map<string, UnlockedAchievementRecord>();
+  [...(local.achievements || []), ...(remote.achievements || [])].forEach((a) => {
+    if (a?.achievementId) achMap.set(a.achievementId, a);
+  });
+
   const remoteIsNewer = Number(remote.updatedAt || 0) >= Number(local.updatedAt || 0);
   const equippedRewards = remoteIsNewer
     ? { ...(local.equippedRewards || {}), ...(remote.equippedRewards || {}) }
     : { ...(remote.equippedRewards || {}), ...(local.equippedRewards || {}) };
+
+  const currentLevel = Math.max(
+    Number(remote.currentLevel || 1),
+    Number(local.currentLevel || 1)
+  );
+  const currentRank =
+    Number(remote.currentLevel || 1) >= Number(local.currentLevel || 1)
+      ? remote.currentRank || local.currentRank
+      : local.currentRank || remote.currentRank;
 
   return {
     ...local,
@@ -716,6 +758,19 @@ function pickHigherSnapshot(
     availableCoins,
     totalCoinsEarned,
     totalCoinsRedeemed,
+    currentLevel,
+    currentRank,
+    currentStreak: Math.max(Number(remote.currentStreak || 0), Number(local.currentStreak || 0)),
+    longestStreak: Math.max(Number(remote.longestStreak || 0), Number(local.longestStreak || 0)),
+    totalQuizzesCompleted: Math.max(
+      Number(remote.totalQuizzesCompleted || 0),
+      Number(local.totalQuizzesCompleted || 0)
+    ),
+    achievements: Array.from(achMap.values()),
+    equippedCosmetics: { ...(local.equippedCosmetics || {}), ...(remote.equippedCosmetics || {}) },
+    ownedCosmetics: Array.from(
+      new Set([...(local.ownedCosmetics || []), ...(remote.ownedCosmetics || [])])
+    ),
     activeDoubleXpUntil: Math.max(
       Number(remote.activeDoubleXpUntil || 0),
       Number(local.activeDoubleXpUntil || 0)
@@ -726,6 +781,7 @@ function pickHigherSnapshot(
       .slice(0, 150),
     equippedRewards,
     completedAiTasks: mergedAi,
+    updatedAt: Math.max(Number(remote.updatedAt || 0), Number(local.updatedAt || 0)),
   };
 }
 
@@ -734,8 +790,10 @@ export async function syncGamificationProfile(params: {
   displayName?: string;
   grade?: string;
   board?: string;
+  localSnapshot?: Partial<GamificationProfileState>;
 }): Promise<SyncProfileResponse> {
-  const existingSnapshot = await readFirestoreGamificationSnapshot(params.uid);
+  const remoteSnapshot = await readFirestoreGamificationSnapshot(params.uid);
+  const existingSnapshot = pickHigherSnapshot(remoteSnapshot, params.localSnapshot);
   const response = await apiJsonRequest<SyncProfileResponse>('/api/gamification/profile/sync', {
     method: 'POST',
     targetUid: params.uid,
@@ -751,6 +809,11 @@ export async function syncGamificationProfile(params: {
   });
 
   if (response.profile) {
+    const reconciled = pickHigherSnapshot(response.profile, existingSnapshot) as GamificationProfileState;
+    response.profile = {
+      ...response.profile,
+      ...reconciled,
+    };
     await saveGamificationStateToFirestore(response.profile);
   }
   return response;
