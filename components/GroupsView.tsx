@@ -47,11 +47,11 @@ import {
   Download,
   Mail,
   UserCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { QRCodeSVG } from "qrcode.react";
-import { collection, query, where, getDocs } from 'firebase/firestore';
-import { db, auth } from '../firebaseConfig';
+import { auth } from '../firebaseConfig';
 import { compressImage } from "../utils/imageUtils";
 import {
   StudyGroup,
@@ -87,6 +87,7 @@ import {
   updateMemberLastActiveInFirestore,
   acceptGroupInvitationInFirestore,
   declineGroupInvitationInFirestore,
+  inviteUserToGroupInFirestore,
   subscribeToUserFriendships,
   subscribeToUserDirectChats,
   searchUsersInFirestore,
@@ -1330,13 +1331,28 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     displayName: string;
     photoURL?: string;
     email?: string;
+    sjTutorId?: string;
     registrationNumber?: string;
     institution?: string;
   }[]>([]);
-  const [appUsersList, setAppUsersList] = useState<{ uid: string; displayName: string; photoURL?: string; email?: string; registrationNumber?: string; institution?: string }[]>([]);
+  const [appUsersList, setAppUsersList] = useState<{ uid: string; displayName: string; photoURL?: string; email?: string; sjTutorId?: string; registrationNumber?: string; institution?: string }[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [rawFriendships, setRawFriendships] = useState<Friendship[]>([]);
   const [rawDirectChats, setRawDirectChats] = useState<DirectChat[]>([]);
+
+  const refreshAppUsersList = () => {
+    if (!currentUid) return;
+    setLoadingMembers(true);
+    searchUsersInFirestore('', currentUid)
+      .then((users) => {
+        setAppUsersList(users || []);
+        setLoadingMembers(false);
+      })
+      .catch((e) => {
+        console.warn('Error loading app users for group creation:', e);
+        setLoadingMembers(false);
+      });
+  };
 
   // 1. Live subscribe to user friendships and direct chats continuously so friends are immediately ready
   useEffect(() => {
@@ -1378,6 +1394,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
       displayName: string;
       photoURL?: string;
       email?: string;
+      sjTutorId?: string;
       registrationNumber?: string;
       institution?: string;
     }>();
@@ -1385,7 +1402,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     // A. Parse accepted friendships from Firestore
     rawFriendships.forEach((f) => {
       if (f.status === 'accepted') {
-        const friendUid = f.users?.find((u) => u !== currentUid);
+        const friendUid = f.users?.find((u) => u !== currentUid && (!userUid || u !== userUid));
         if (friendUid) {
           // Check userDetails (canonical schema in firebaseUtils & types), userProfiles (fallback), participantDetails (fallback)
           const detail = f.userDetails?.[friendUid] || (f as any).userProfiles?.[friendUid] || (f as any).participantDetails?.[friendUid];
@@ -1394,6 +1411,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
             displayName: detail?.displayName || 'Scholar Friend',
             photoURL: detail?.photoURL || '',
             email: detail?.email || '',
+            sjTutorId: (detail as any)?.sjTutorId || detail?.registrationNumber || '',
             registrationNumber: detail?.registrationNumber || '',
             institution: detail?.institution || '',
           });
@@ -1403,7 +1421,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
 
     // B. Enrich with direct chats data if available
     rawDirectChats.forEach((chat) => {
-      const otherUid = chat.participants?.find((p: string) => p !== currentUid);
+      const otherUid = chat.participants?.find((p: string) => p !== currentUid && (!userUid || p !== userUid));
       if (otherUid) {
         const detail = chat.participantDetails?.[otherUid];
         if (friendMap.has(otherUid)) {
@@ -1431,6 +1449,9 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
         if (user.email && !existing.email) {
           existing.email = user.email;
         }
+        if (user.sjTutorId && !existing.sjTutorId) {
+          existing.sjTutorId = user.sjTutorId;
+        }
         if (user.registrationNumber && !existing.registrationNumber) {
           existing.registrationNumber = user.registrationNumber;
         }
@@ -1441,7 +1462,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     });
 
     setFriendsList(Array.from(friendMap.values()));
-  }, [rawFriendships, rawDirectChats, appUsersList, currentUid]);
+  }, [rawFriendships, rawDirectChats, appUsersList, currentUid, userUid]);
 
   // Edit Group Modal States
   const [showEditModal, setShowEditModal] = useState(false);
@@ -1520,12 +1541,13 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   const handleApproveJoinRequest = async (groupId: string, req: { uid: string; displayName: string; photoURL?: string }) => {
     const newMember: GroupMember = {
       uid: req.uid,
-      displayName: req.displayName,
-      photoURL: req.photoURL,
+      displayName: req.displayName || 'Student',
+      photoURL: req.photoURL || '',
       role: 'member',
       joinedAt: Date.now()
     };
 
+    const previousGroups = groups;
     setGroups((prev) =>
       prev.map((g) => {
         if (g.id !== groupId) return g;
@@ -1541,16 +1563,22 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
       })
     );
 
+    const approvedOk = await handleJoinRequestInFirestore(groupId, req.uid, true, newMember);
+    if (!approvedOk) {
+      setGroups(previousGroups);
+      triggerToast('Approval Failed', `Could not approve ${req.displayName}. Please check your connection and try again.`, 'Important Alerts');
+      return;
+    }
+
     triggerToast('Member Approved! 🎉', `${req.displayName} is now a member of the group.`, 'Important Alerts');
 
-    await handleJoinRequestInFirestore(groupId, req.uid, true, newMember);
-
+    const approvedGroupName = groups.find((g) => g.id === groupId)?.name || activeGroup?.name || 'Study Group';
     await sendNotification(
       'Join Request Approved! 🎉',
-      `Your request to join "${activeGroup?.name}" was approved by the owner!`,
+      `Your request to join "${approvedGroupName}" was approved by the owner!`,
       'Important Alerts',
       req.uid
-    );
+    ).catch(() => {});
   };
 
   // Group Owner/Admin: Decline Join Request
@@ -1700,41 +1728,81 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   };
 
   const handleInviteUser = async () => {
-    if (!inviteRegId.trim() || !activeGroup) return;
+    const queryTerm = inviteRegId.trim();
+    if (!queryTerm || !activeGroup) return;
     setInviting(true);
     try {
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('registrationNumber', '==', inviteRegId.trim()));
-      const snap = await getDocs(q);
-      if (snap.empty) {
-        triggerToast('User Not Found', 'No user found with that Registration ID.', 'Important Alerts');
+      const normalizedQuery = queryTerm.toLowerCase();
+      const matches = await searchUsersInFirestore(queryTerm, currentUid);
+
+      // Prefer exact match on email, sjTutorId, or registrationNumber before partial name match
+      const targetUser =
+        matches.find(
+          (u) =>
+            (u.email || '').toLowerCase() === normalizedQuery ||
+            (u.sjTutorId || '').toLowerCase() === normalizedQuery ||
+            (u.registrationNumber || '').toLowerCase() === normalizedQuery
+        ) || matches[0];
+
+      if (!targetUser) {
+        triggerToast(
+          'Student Not Registered Yet',
+          queryTerm.includes('@')
+            ? `No account found for ${queryTerm}. Ask them to sign in to SJ Tutor AI once first.`
+            : 'No student found with that Gmail, SJ Tutor ID, Registration ID, or name.',
+          'Important Alerts'
+        );
       } else {
-        const targetUserDoc = snap.docs[0];
-        const targetUserId = targetUserDoc.id;
-        
-        if (activeGroup.members[targetUserId]) {
-           triggerToast('Already a Member', 'This user is already in the group.', 'Important Alerts');
+        const targetUserId = targetUser.uid;
+        if (activeGroup.members?.[targetUserId]) {
+          triggerToast('Already a Member', `${targetUser.displayName} is already in this group.`, 'Important Alerts');
         } else {
-           await sendNotification(
-             'Group Invitation',
-             `${userProfile.displayName || 'A user'} has invited you to join ${activeGroup.name}.`,
-             'Important Alerts',
-             targetUserId,
-             undefined,
-             {
-               type: 'group_invite',
-               groupId: activeGroup.id,
-               inviterName: userProfile.displayName || 'A user',
-               groupName: activeGroup.name
-             }
-           );
-           triggerToast('Invite Sent', 'Invitation sent successfully!', 'Important Alerts');
-           setInviteRegId('');
+          const isAcceptedFriend = friendsList.some((f) => f.uid === targetUserId);
+          const invitedOk = await inviteUserToGroupInFirestore(
+            activeGroup.id,
+            {
+              uid: targetUserId,
+              displayName: targetUser.displayName || 'Student',
+              photoURL: targetUser.photoURL || '',
+            },
+            currentUid,
+            isAcceptedFriend
+          );
+
+          if (!invitedOk) {
+            triggerToast('Invite Failed', 'Could not save invitation to group. Please try again.', 'Important Alerts');
+            return;
+          }
+
+          await sendNotification(
+            isAcceptedFriend ? 'Added to Study Group 🎉' : 'Group Invitation 📩',
+            isAcceptedFriend
+              ? `${userProfile.displayName || 'A friend'} added you to "${activeGroup.name}".`
+              : `${userProfile.displayName || 'A student'} invited you to join "${activeGroup.name}".`,
+            'Important Alerts',
+            targetUserId,
+            undefined,
+            {
+              type: 'group_invite',
+              groupId: activeGroup.id,
+              inviterName: userProfile.displayName || 'A user',
+              groupName: activeGroup.name
+            }
+          ).catch(() => {});
+
+          triggerToast(
+            isAcceptedFriend ? 'Friend Added! 🎉' : 'Invite Sent! 📩',
+            isAcceptedFriend
+              ? `${targetUser.displayName} was added directly to "${activeGroup.name}".`
+              : `Invitation sent to ${targetUser.displayName} (${targetUser.email || targetUser.sjTutorId || 'Student'}).`,
+            'Important Alerts'
+          );
+          setInviteRegId('');
         }
       }
     } catch (err) {
       console.error('Invite failed', err);
-      triggerToast('Invite Failed', 'Could not send invite.', 'Important Alerts');
+      triggerToast('Invite Failed', 'Could not send invite. Please try again.', 'Important Alerts');
     } finally {
       setInviting(false);
     }
@@ -2274,6 +2342,39 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
               Explore Hubs
             </button>
           </div>
+
+          {/* Quick Review Bar when any admin group has pending join requests */}
+          {totalPendingGroupJoinRequests > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const groupWithReq = groups.find((g) => {
+                  const canManage =
+                    g.createdBy === currentUid ||
+                    (userUid && g.createdBy === userUid) ||
+                    g.members?.[currentUid]?.role === 'admin' ||
+                    (userUid && g.members?.[userUid]?.role === 'admin');
+                  return canManage && g.joinRequests && Object.keys(g.joinRequests).length > 0;
+                });
+                if (groupWithReq) {
+                  setActiveTab('my');
+                  handleSelectGroup(groupWithReq);
+                  setShowRequestsModal(true);
+                }
+              }}
+              className="mt-2.5 w-full px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2 text-xs font-bold transition cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <UserPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="truncate">
+                  {totalPendingGroupJoinRequests} Pending Join Request{totalPendingGroupJoinRequests === 1 ? '' : 's'}
+                </span>
+              </span>
+              <span className="px-2 py-0.5 bg-rose-500 text-white rounded-lg text-[10px] font-extrabold shrink-0">
+                Review
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Group Items List */}
@@ -2364,6 +2465,16 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                         <span className="text-[10px] text-slate-400">
                           • {group.memberCount} members
                         </span>
+                        {(group.createdBy === currentUid ||
+                          (userUid && group.createdBy === userUid) ||
+                          group.members?.[currentUid]?.role === 'admin' ||
+                          (userUid && group.members?.[userUid]?.role === 'admin')) &&
+                          group.joinRequests &&
+                          Object.keys(group.joinRequests).length > 0 && (
+                            <span className="px-1.5 py-0.5 bg-rose-500 text-white text-[10px] font-extrabold rounded-md animate-pulse">
+                              {Object.keys(group.joinRequests).length} req
+                            </span>
+                          )}
                       </div>
 
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -3693,15 +3804,26 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                   </div>
 
                   {/* Search within candidate list */}
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder={memberPickerTab === 'friends' ? 'Search friends by name, ID, email or school...' : 'Search app scholars by name, ID or school...'}
-                      value={memberPickerSearch}
-                      onChange={(e) => setMemberPickerSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    />
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder={memberPickerTab === 'friends' ? 'Search friends by name, Gmail, ID, or school...' : 'Search app scholars by name, Gmail, ID, or school...'}
+                        value={memberPickerSearch}
+                        onChange={(e) => setMemberPickerSearch(e.target.value)}
+                        className="w-full pl-8 pr-3 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={refreshAppUsersList}
+                      disabled={loadingMembers}
+                      className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl transition cursor-pointer disabled:opacity-50"
+                      title="Refresh scholars list"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingMembers ? 'animate-spin' : ''}`} />
+                    </button>
                   </div>
 
                   {/* Candidates List */}
@@ -3715,6 +3837,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                         return (
                           (f.displayName || '').toLowerCase().includes(q) ||
                           (f.email || '').toLowerCase().includes(q) ||
+                          (f.sjTutorId || '').toLowerCase().includes(q) ||
                           (f.registrationNumber || '').toLowerCase().includes(q) ||
                           (f.institution || '').toLowerCase().includes(q)
                         );
@@ -3729,7 +3852,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                           <p className="text-[11px] text-slate-400 mt-0.5 max-w-xs mx-auto">
                             {friendsList.length === 0
                               ? 'Add members from "All App Members" tab or connect with study partners in 1-on-1 Friend Chat.'
-                              : 'Try searching with a different name, email, or registration ID.'}
+                              : 'Try searching with a different name, Gmail, or SJ Tutor ID.'}
                           </p>
                           {friendsList.length === 0 && (
                             <button
@@ -3750,6 +3873,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                             return (
                               (f.displayName || '').toLowerCase().includes(q) ||
                               (f.email || '').toLowerCase().includes(q) ||
+                              (f.sjTutorId || '').toLowerCase().includes(q) ||
                               (f.registrationNumber || '').toLowerCase().includes(q) ||
                               (f.institution || '').toLowerCase().includes(q)
                             );
@@ -3826,12 +3950,15 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                         return (
                           (u.displayName || '').toLowerCase().includes(q) ||
                           (u.email || '').toLowerCase().includes(q) ||
+                          (u.sjTutorId || '').toLowerCase().includes(q) ||
                           (u.registrationNumber || '').toLowerCase().includes(q) ||
                           (u.institution || '').toLowerCase().includes(q)
                         );
                       }).length === 0 ? (
-                        <div className="text-center py-5 text-xs text-slate-400">
-                          No matching app scholars found.
+                        <div className="text-center py-5 text-xs text-slate-400 px-3">
+                          {memberPickerSearch.includes('@')
+                            ? `No registered account found for ${memberPickerSearch.trim()}. Ask them to sign in once, then refresh.`
+                            : 'No matching app scholars found.'}
                         </div>
                       ) : (
                         appUsersList
@@ -3841,6 +3968,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                             return (
                               (u.displayName || '').toLowerCase().includes(q) ||
                               (u.email || '').toLowerCase().includes(q) ||
+                              (u.sjTutorId || '').toLowerCase().includes(q) ||
                               (u.registrationNumber || '').toLowerCase().includes(q) ||
                               (u.institution || '').toLowerCase().includes(q)
                             );
@@ -4917,23 +5045,29 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Invite by Registration ID */}
+                {/* Invite by Gmail, SJ Tutor ID, Registration ID, or Name */}
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                    Invite by Registration ID
+                    Invite by Gmail, SJ Tutor ID, or Name
                   </h4>
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
-                      placeholder="Enter Registration ID"
+                      placeholder="Enter Gmail, SJ Tutor ID, or name..."
                       value={inviteRegId}
                       onChange={(e) => setInviteRegId(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !inviting && inviteRegId.trim()) {
+                          e.preventDefault();
+                          handleInviteUser();
+                        }
+                      }}
                       className="flex-1 bg-slate-100 dark:bg-slate-800 border-none rounded-xl text-xs px-3 py-2.5 focus:ring-2 focus:ring-primary-500 outline-none placeholder:text-slate-400 text-slate-800 dark:text-white"
                     />
                     <button
                       onClick={handleInviteUser}
                       disabled={inviting || !inviteRegId.trim()}
-                      className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center justify-center transition disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center justify-center transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       {inviting ? 'Sending...' : 'Invite'}
                     </button>

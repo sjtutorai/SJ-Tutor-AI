@@ -1990,6 +1990,60 @@ const App: React.FC = () => {
                   gradeClass: remoteLearningGrade || prev.gradeClass,
                 }));
               }
+
+              // Backfill missing uid/email on Firestore user doc so Find Friends & Groups can always discover this user
+              const normalizedResolvedEmail = (fsData.email || userEmail || auth.currentUser?.email || "").trim().toLowerCase();
+              if (
+                (!fsData.uid || (!fsData.email && normalizedResolvedEmail)) &&
+                (!auth.currentUser || auth.currentUser.uid === targetUid)
+              ) {
+                window.setTimeout(() => {
+                  saveProfileToFirestore(targetUid, {
+                    uid: targetUid,
+                    ...(normalizedResolvedEmail ? { email: normalizedResolvedEmail } : {}),
+                    displayName: fsData.displayName || fsData.name || auth.currentUser?.displayName || "Student",
+                    name: fsData.name || fsData.displayName || auth.currentUser?.displayName || "Student",
+                  } as any).catch(() => {});
+                }, 0);
+              }
+            } else {
+              // User is authenticated (Firebase Auth or SJ Tutor session) but missing users/{targetUid} in Firestore — backfill now
+              const fbUser = auth.currentUser && auth.currentUser.uid === targetUid ? auth.currentUser : null;
+              let cachedLocal: Record<string, any> = {};
+              try {
+                const rawLocal =
+                  localStorage.getItem(`profile_${targetUid}`) ||
+                  localStorage.getItem("sjtutor_authenticated_user");
+                if (rawLocal) {
+                  const parsedLocal = JSON.parse(rawLocal);
+                  if (parsedLocal && (!parsedLocal.uid || parsedLocal.uid === targetUid || parsedLocal.sjTutorId === targetUid)) {
+                    cachedLocal = parsedLocal;
+                  }
+                }
+              } catch {
+                // ignore
+              }
+              const backfillEmail = (fbUser?.email || userEmail || cachedLocal.email || "").trim().toLowerCase();
+              const backfillName =
+                cachedLocal.displayName ||
+                cachedLocal.name ||
+                fbUser?.displayName ||
+                (backfillEmail ? backfillEmail.split("@")[0] : "Student");
+              if (fbUser || backfillEmail || cachedLocal.sjTutorId) {
+                window.setTimeout(() => {
+                  saveProfileToFirestore(targetUid, {
+                    uid: targetUid,
+                    displayName: backfillName,
+                    name: backfillName,
+                    email: backfillEmail,
+                    photoURL: cachedLocal.photoURL || fbUser?.photoURL || "",
+                    ...(cachedLocal.sjTutorId ? { sjTutorId: cachedLocal.sjTutorId } : {}),
+                    ...(cachedLocal.registrationNumber ? { registrationNumber: cachedLocal.registrationNumber } : {}),
+                    hasCompletedOnboarding: true,
+                    isRegisteredInFirestore: true,
+                  } as any).catch(() => {});
+                }, 0);
+              }
             }
           },
           (snapshotErr) => {

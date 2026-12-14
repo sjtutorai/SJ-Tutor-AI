@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc, collection, getDocs, increment, deleteDoc, query, where, serverTimestamp, onSnapshot, orderBy, limit, updateDoc, writeBatch, arrayUnion } from "firebase/firestore";
-import { db } from "../firebaseConfig";
+import { db, auth } from "../firebaseConfig";
 import { UserProfile, HistoryItem, LeaderboardEntry, StudyGroup, GroupMessage, GroupMember, Friendship, DirectChat, DirectMessage, UserTimerState, StudySessionRecord, SmartTimetable } from "../types";
 
 
@@ -1238,23 +1238,97 @@ export const handleJoinRequestInFirestore = async (
     delete currentRequests[applicantUid];
 
     const updates: any = {
-      joinRequests: currentRequests,
+      joinRequests: removeUndefinedFields(currentRequests),
       updatedAt: Date.now()
     };
 
     if (approve && applicantInfo) {
-      const updatedMembers = {
+      const cleanApplicant = removeUndefinedFields({
+        ...applicantInfo,
+        photoURL: applicantInfo.photoURL || "",
+        joinedAt: applicantInfo.joinedAt || Date.now(),
+      });
+      const updatedMembers = removeUndefinedFields({
         ...(groupData.members || {}),
-        [applicantInfo.uid]: applicantInfo
-      };
+        [applicantInfo.uid]: cleanApplicant
+      });
       updates.members = updatedMembers;
       updates.memberCount = Object.keys(updatedMembers).length;
     }
 
-    await updateDoc(groupDocRef, updates);
+    await setDoc(groupDocRef, updates, { merge: true });
     return true;
   } catch (error) {
     console.error("Error handling join request in Firestore:", error);
+    return false;
+  }
+};
+
+export const inviteUserToGroupInFirestore = async (
+  groupId: string,
+  targetUser: { uid: string; displayName: string; photoURL?: string },
+  inviterUid: string,
+  addDirectlyAsFriend = false
+): Promise<boolean> => {
+  try {
+    const groupDocRef = doc(db, "groups", groupId);
+    const groupSnap = await getDoc(groupDocRef);
+    if (!groupSnap.exists()) return false;
+
+    const groupData = groupSnap.data() as StudyGroup;
+    const now = Date.now();
+
+    if (addDirectlyAsFriend) {
+      const updatedMembers = removeUndefinedFields({
+        ...(groupData.members || {}),
+        [targetUser.uid]: {
+          uid: targetUser.uid,
+          displayName: targetUser.displayName || "Student",
+          photoURL: targetUser.photoURL || "",
+          role: "member",
+          joinedAt: now,
+          lastActive: now,
+          canMessage: true,
+        },
+      });
+      const updatedInvited = { ...(groupData.invitedMembers || {}) };
+      delete updatedInvited[targetUser.uid];
+      await setDoc(
+        groupDocRef,
+        {
+          members: updatedMembers,
+          invitedMembers: removeUndefinedFields(updatedInvited),
+          memberCount: Object.keys(updatedMembers).length,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+      return true;
+    }
+
+    const updatedInvited = removeUndefinedFields({
+      ...(groupData.invitedMembers || {}),
+      [targetUser.uid]: {
+        uid: targetUser.uid,
+        displayName: targetUser.displayName || "Student",
+        photoURL: targetUser.photoURL || "",
+        invitedAt: now,
+        invitedBy: inviterUid,
+        isFriend: false,
+      },
+    });
+
+    await setDoc(
+      groupDocRef,
+      {
+        invitedMembers: updatedInvited,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.error("Error inviting user to group in Firestore:", error);
     return false;
   }
 };
@@ -1272,17 +1346,27 @@ export const acceptGroupInvitationInFirestore = async (
     const currentInvited = { ...(groupData.invitedMembers || {}) };
     delete currentInvited[member.uid];
 
-    const currentMembers = {
-      ...(groupData.members || {}),
-      [member.uid]: member
-    };
-
-    await updateDoc(groupDocRef, {
-      members: currentMembers,
-      invitedMembers: currentInvited,
-      memberCount: Object.keys(currentMembers).length,
-      updatedAt: Date.now()
+    const cleanMember = removeUndefinedFields({
+      ...member,
+      photoURL: member.photoURL || "",
+      joinedAt: member.joinedAt || Date.now(),
     });
+
+    const currentMembers = removeUndefinedFields({
+      ...(groupData.members || {}),
+      [member.uid]: cleanMember
+    });
+
+    await setDoc(
+      groupDocRef,
+      {
+        members: currentMembers,
+        invitedMembers: removeUndefinedFields(currentInvited),
+        memberCount: Object.keys(currentMembers).length,
+        updatedAt: Date.now()
+      },
+      { merge: true }
+    );
     return true;
   } catch (error) {
     console.error("Error accepting group invitation in Firestore:", error);
@@ -1428,41 +1512,89 @@ export const searchUsersInFirestore = async (searchTerm: string, currentUid: str
   try {
     const colRef = collection(db, "users");
     const snapshot = await getDocs(colRef);
-    const results: any[] = [];
+    const userMap = new Map<string, any>();
     const term = searchTerm.trim().toLowerCase();
 
     snapshot.forEach((docSnap) => {
-      const uData = docSnap.data();
+      const uData = docSnap.data() || {};
       const uid = docSnap.id;
-      if (uid === currentUid) return;
+      if (!uid || uid === currentUid) return;
 
-      const name = (uData.displayName || uData.name || "").toLowerCase();
-      const email = (uData.email || "").toLowerCase();
-      const regNo = (uData.registrationNumber || "").toLowerCase();
-      const institution = (uData.institution || "").toLowerCase();
-      const userUid = uid.toLowerCase();
+      const displayName = uData.displayName || uData.name || (uData.email ? String(uData.email).split("@")[0] : "Student");
+      const email = String(uData.email || "").trim();
+      const sjTutorId = String(uData.sjTutorId || "").trim();
+      const registrationNumber = String(uData.registrationNumber || sjTutorId || "").trim();
+      const username = String(uData.username || "").trim();
+      const institution = String(uData.institution || "").trim();
 
-      // Flexible search: if no term, include user; otherwise match any field
-      const isMatch = !term ||
-        name.includes(term) ||
-        email.includes(term) ||
-        regNo.includes(term) ||
-        institution.includes(term) ||
-        userUid.includes(term);
+      userMap.set(uid, {
+        uid,
+        displayName,
+        email,
+        photoURL: uData.photoURL || "",
+        sjTutorId,
+        registrationNumber,
+        username,
+        institution,
+        grade: uData.grade || uData.classGrade || "",
+      });
+    });
+
+    // Also merge any accounts listed in sj_tutor_ids that might be missing from users collection
+    try {
+      const sjSnap = await getDocs(collection(db, "sj_tutor_ids"));
+      sjSnap.forEach((docSnap) => {
+        const sData = docSnap.data() || {};
+        const uid = String(sData.userId || sData.uid || "").trim();
+        if (!uid || uid === currentUid) return;
+        const existing = userMap.get(uid);
+        if (existing) {
+          if (!existing.sjTutorId && (sData.sjTutorId || docSnap.id)) {
+            existing.sjTutorId = sData.sjTutorId || docSnap.id;
+          }
+          if (!existing.registrationNumber && (sData.sjTutorId || docSnap.id)) {
+            existing.registrationNumber = sData.sjTutorId || docSnap.id;
+          }
+          if (!existing.email && sData.email) {
+            existing.email = String(sData.email).trim();
+          }
+        } else {
+          const sjId = String(sData.sjTutorId || docSnap.id).trim();
+          userMap.set(uid, {
+            uid,
+            displayName: sData.displayName || (sData.email ? String(sData.email).split("@")[0] : "Student"),
+            email: String(sData.email || "").trim(),
+            photoURL: sData.photoURL || "",
+            sjTutorId: sjId,
+            registrationNumber: sjId,
+            username: "",
+            institution: "",
+            grade: "",
+          });
+        }
+      });
+    } catch {
+      // ignore optional fallback
+    }
+
+    const results: any[] = [];
+    userMap.forEach((u) => {
+      const isMatch =
+        !term ||
+        u.displayName.toLowerCase().includes(term) ||
+        u.email.toLowerCase().includes(term) ||
+        u.sjTutorId.toLowerCase().includes(term) ||
+        u.registrationNumber.toLowerCase().includes(term) ||
+        u.username.toLowerCase().includes(term) ||
+        u.institution.toLowerCase().includes(term) ||
+        u.uid.toLowerCase().includes(term);
 
       if (isMatch) {
-        results.push({
-          uid,
-          displayName: uData.displayName || uData.name || "Student",
-          email: uData.email || "",
-          photoURL: uData.photoURL || "",
-          registrationNumber: uData.registrationNumber || "",
-          institution: uData.institution || "",
-          grade: uData.grade || "",
-        });
+        results.push(u);
       }
     });
 
+    results.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
     return results;
   } catch (error) {
     console.error("Error searching users in Firestore:", error);
@@ -1473,12 +1605,60 @@ export const searchUsersInFirestore = async (searchTerm: string, currentUid: str
 export const sendFriendRequestInFirestore = async (
   currentUid: string,
   currentUserProfile: Partial<UserProfile>,
-  targetUser: { uid: string; displayName: string; photoURL?: string; email?: string; registrationNumber?: string }
+  targetUser: { uid: string; displayName: string; photoURL?: string; email?: string; registrationNumber?: string; sjTutorId?: string }
 ): Promise<boolean> => {
   if (!currentUid || !targetUser?.uid || currentUid === targetUser.uid) return false;
   try {
     const friendshipId = getFriendshipId(currentUid, targetUser.uid);
     const friendshipRef = doc(db, "friendships", friendshipId);
+    const existingSnap = await getDoc(friendshipRef);
+
+    const senderEmail = (currentUserProfile.email || auth.currentUser?.email || "").trim().toLowerCase();
+    const senderReg = currentUserProfile.registrationNumber || (currentUserProfile as any).sjTutorId || "";
+    const targetReg = targetUser.registrationNumber || targetUser.sjTutorId || "";
+
+    const senderDetails = {
+      uid: currentUid,
+      displayName: currentUserProfile.displayName || "Student",
+      photoURL: currentUserProfile.photoURL || "",
+      email: senderEmail,
+      registrationNumber: senderReg,
+      institution: currentUserProfile.institution || "",
+      grade: currentUserProfile.grade || "",
+    };
+    const targetDetails = {
+      uid: targetUser.uid,
+      displayName: targetUser.displayName || "Student",
+      photoURL: targetUser.photoURL || "",
+      email: (targetUser.email || "").trim().toLowerCase(),
+      registrationNumber: targetReg,
+    };
+
+    if (existingSnap.exists()) {
+      const existing = existingSnap.data() as Friendship;
+      if (existing.status === "accepted") {
+        // Already accepted — never downgrade back to pending
+        return true;
+      }
+      if (existing.status === "pending" && existing.requestedBy && existing.requestedBy !== currentUid) {
+        // Mutual request: the other user already sent a request to us -> auto-accept!
+        await setDoc(
+          friendshipRef,
+          removeUndefinedFields({
+            status: "accepted",
+            updatedAt: Date.now(),
+            userDetails: {
+              ...(existing.userDetails || {}),
+              [currentUid]: senderDetails,
+              [targetUser.uid]: { ...(existing.userDetails?.[targetUser.uid] || {}), ...targetDetails },
+            },
+          }),
+          { merge: true }
+        );
+        await getOrCreateDirectChatInFirestore(currentUid, senderDetails, targetDetails);
+        return true;
+      }
+    }
 
     const friendshipData: Friendship = {
       id: friendshipId,
@@ -1488,22 +1668,8 @@ export const sendFriendRequestInFirestore = async (
       createdAt: Date.now(),
       updatedAt: Date.now(),
       userDetails: {
-        [currentUid]: {
-          uid: currentUid,
-          displayName: currentUserProfile.displayName || "Student",
-          photoURL: currentUserProfile.photoURL || "",
-          email: "",
-          registrationNumber: currentUserProfile.registrationNumber || "",
-          institution: currentUserProfile.institution || "",
-          grade: currentUserProfile.grade || "",
-        },
-        [targetUser.uid]: {
-          uid: targetUser.uid,
-          displayName: targetUser.displayName || "Student",
-          photoURL: targetUser.photoURL || "",
-          email: targetUser.email || "",
-          registrationNumber: targetUser.registrationNumber || "",
-        },
+        [currentUid]: senderDetails,
+        [targetUser.uid]: targetDetails,
       },
     };
 

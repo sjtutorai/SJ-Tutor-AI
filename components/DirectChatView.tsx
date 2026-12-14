@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   UserProfile,
   Friendship,
@@ -53,6 +53,7 @@ import {
   Brush,
   Phone,
   Video,
+  RefreshCw,
 } from "lucide-react";
 import { compressImage } from "../utils/imageUtils";
 import { motion, AnimatePresence } from "motion/react";
@@ -92,9 +93,9 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
   const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [sendingRequestToUid, setSendingRequestToUid] = useState<string | null>(null);
 
-  // User Search State
+  // User Search & Live Directory State
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [directoryUsers, setDirectoryUsers] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
   // Active Attachment State
@@ -245,30 +246,69 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
     }
   }, [initialTargetUser, activeUserUid]);
 
-  // Search Users Handler
+  const hasLoadedDirectoryRef = useRef(false);
+
+  // Load/Refresh Registered Students Directory once (prevents per-keystroke Firestore thrashing & race conditions)
+  const loadDirectoryUsers = useCallback(async (showSpinner = true) => {
+    if (!activeUserUid) return;
+    if (showSpinner) setIsSearching(true);
+    try {
+      const results = await searchUsersInFirestore("", activeUserUid);
+      setDirectoryUsers(results);
+      hasLoadedDirectoryRef.current = true;
+    } catch (err) {
+      console.error("Error loading students directory:", err);
+    } finally {
+      if (showSpinner) setIsSearching(false);
+    }
+  }, [activeUserUid]);
+
+  // Initial directory load on sign-in and whenever Find Friends tab is opened
+  useEffect(() => {
+    if (!activeUserUid) return;
+    loadDirectoryUsers(activeTab === "add_friend" && !hasLoadedDirectoryRef.current);
+  }, [activeUserUid, activeTab, loadDirectoryUsers]);
+
+  const directoryByUid = useMemo(() => {
+    const map = new Map<string, any>();
+    directoryUsers.forEach((u) => {
+      if (u?.uid) map.set(u.uid, u);
+    });
+    return map;
+  }, [directoryUsers]);
+
+  const searchResults = useMemo(() => {
+    const term = searchQuery.trim().toLowerCase();
+    if (!term) return directoryUsers;
+    return directoryUsers.filter((u) => {
+      const name = String(u.displayName || "").toLowerCase();
+      const email = String(u.email || "").toLowerCase();
+      const reg = String(u.registrationNumber || "").toLowerCase();
+      const sjId = String(u.sjTutorId || "").toLowerCase();
+      const username = String(u.username || "").toLowerCase();
+      const inst = String(u.institution || "").toLowerCase();
+      const uid = String(u.uid || "").toLowerCase();
+      return (
+        name.includes(term) ||
+        email.includes(term) ||
+        reg.includes(term) ||
+        sjId.includes(term) ||
+        username.includes(term) ||
+        inst.includes(term) ||
+        uid.includes(term)
+      );
+    });
+  }, [directoryUsers, searchQuery]);
+
+  // Search Users Form Submit Handler (forces a fresh Firestore fetch)
   const handleSearchUsers = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeUserUid) {
       onOpenAuthModal();
       return;
     }
-    setIsSearching(true);
-    try {
-      const results = await searchUsersInFirestore(searchQuery, activeUserUid);
-      setSearchResults(results);
-    } catch (err) {
-      console.error("Error searching users:", err);
-    } finally {
-      setIsSearching(false);
-    }
+    await loadDirectoryUsers(true);
   };
-
-  // Auto-search on opening Add Friend tab or when search query changes
-  useEffect(() => {
-    if (activeTab === "add_friend" && activeUserUid) {
-      handleSearchUsers();
-    }
-  }, [activeTab, searchQuery, activeUserUid]);
 
   // Send Friend Request (with optimistic UI update & rollback on error)
   const handleSendFriendRequest = async (targetUser: any) => {
@@ -711,8 +751,8 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
         {/* Navigation Tabs */}
         <div className="flex items-center bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700/60 overflow-x-auto shrink-0">
           <button
-            onClick={() => { setActiveTab("chats"); }}
-            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+            onClick={() => { setActiveChatId(null); setActiveTab("chats"); }}
+            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
               activeTab === "chats"
                 ? "bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -726,8 +766,8 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab("friends")}
-            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+            onClick={() => { setActiveChatId(null); setActiveTab("friends"); }}
+            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
               activeTab === "friends"
                 ? "bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -738,8 +778,8 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab("requests")}
-            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap relative ${
+            onClick={() => { setActiveChatId(null); setActiveTab("requests"); }}
+            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap relative cursor-pointer ${
               activeTab === "requests"
                 ? "bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -755,8 +795,8 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab("add_friend")}
-            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+            onClick={() => { setActiveChatId(null); setActiveTab("add_friend"); }}
+            className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
               activeTab === "add_friend"
                 ? "bg-amber-500 text-slate-950 font-bold shadow-md"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -904,8 +944,15 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                   </div>
                 ) : (
                   acceptedFriends.map((friendship) => {
-                    const friendUid = friendship.users.find((u) => u !== user.uid) || "";
-                    const friendInfo = friendship.userDetails?.[friendUid] || { displayName: "Student", photoURL: "" };
+                    const friendUid = friendship.users.find((u) => u !== activeUserUid) || "";
+                    const dirInfo = directoryByUid.get(friendUid);
+                    const storedInfo = friendship.userDetails?.[friendUid];
+                    const friendInfo = {
+                      displayName: storedInfo?.displayName || dirInfo?.displayName || "Student",
+                      photoURL: storedInfo?.photoURL || dirInfo?.photoURL || "",
+                      email: storedInfo?.email || dirInfo?.email || "",
+                      registrationNumber: (storedInfo as any)?.registrationNumber || dirInfo?.registrationNumber || dirInfo?.sjTutorId || "",
+                    };
 
                     return (
                       <div
@@ -924,9 +971,14 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                             <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">
                               {friendInfo.displayName}
                             </h4>
-                            {(friendInfo as any).registrationNumber && (
-                              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-mono">
-                                ID: {(friendInfo as any).registrationNumber}
+                            {friendInfo.email && (
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                {friendInfo.email}
+                              </p>
+                            )}
+                            {friendInfo.registrationNumber && (
+                              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-mono truncate">
+                                ID: {friendInfo.registrationNumber}
                               </p>
                             )}
                           </div>
@@ -935,14 +987,14 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             onClick={() => handleStartDirectChat({ uid: friendUid, displayName: friendInfo.displayName, photoURL: friendInfo.photoURL })}
-                            className="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500 hover:text-slate-950 text-amber-600 dark:text-amber-400 text-xs font-semibold rounded-xl transition-all flex items-center gap-1"
+                            className="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500 hover:text-slate-950 text-amber-600 dark:text-amber-400 text-xs font-semibold rounded-xl transition-all flex items-center gap-1 cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
                           </button>
                           <button
                             onClick={() => handleRemoveFriend(friendship.id, friendInfo.displayName)}
-                            className="p-1.5 bg-rose-500/10 hover:bg-rose-500 text-rose-500 hover:text-white dark:text-rose-400 text-xs font-semibold rounded-xl transition-all flex items-center justify-center"
+                            className="p-1.5 bg-rose-500/10 hover:bg-rose-500 text-rose-500 hover:text-white dark:text-rose-400 text-xs font-semibold rounded-xl transition-all flex items-center justify-center cursor-pointer"
                             title="Remove Friend"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -959,16 +1011,28 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           {/* TAB 3: Find Friends Search */}
           {activeTab === "add_friend" && (
             <div className="flex-1 min-h-0 flex flex-col p-4">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Find & Connect Friends</h3>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Find & Connect Friends</h3>
+                <button
+                  type="button"
+                  onClick={() => loadDirectoryUsers(true)}
+                  disabled={isSearching}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Refresh student directory"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSearching ? "animate-spin" : ""}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3 leading-tight">
-                Search students by name, email, student ID, or institution to send friend requests.
+                Search registered students by name, Gmail / email, SJ Tutor ID, or institution to send friend requests.
               </p>
               
               <form onSubmit={handleSearchUsers} className="relative mb-4">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
                   type="text"
-                  placeholder="Search by name, ID, or email..."
+                  placeholder="Search by name, Gmail, or SJ Tutor ID..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -977,18 +1041,25 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
 
               <div className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar scroll-smooth overscroll-contain">
                 {isSearching ? (
-                  <div className="text-center py-8 text-xs text-slate-500">Searching students...</div>
+                  <div className="text-center py-8 text-xs text-slate-500">Loading registered students...</div>
                 ) : searchResults.length === 0 ? (
                   <div className="text-center py-8 px-4 text-xs text-slate-500 dark:text-slate-400">
                     <UserPlus className="w-8 h-8 text-amber-500/40 mx-auto mb-2" />
-                    <p className="font-medium text-slate-700 dark:text-slate-300">No students found</p>
-                    <p className="mt-1">Try typing a different name, Student ID, or email address.</p>
+                    <p className="font-medium text-slate-700 dark:text-slate-300">No registered student found</p>
+                    {searchQuery.includes("@") ? (
+                      <p className="mt-1.5 leading-relaxed">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">{searchQuery.trim()}</span> has not signed in to SJ Tutor AI yet. Ask them to sign in once, then tap Refresh.
+                      </p>
+                    ) : (
+                      <p className="mt-1">Try typing a different name, SJ Tutor ID, or email address, or tap Refresh.</p>
+                    )}
                   </div>
                 ) : (
                   searchResults.map((st) => {
                     const existingFriendship = friendships.find((f) => f.users.includes(st.uid));
                     const isFriend = existingFriendship?.status === "accepted";
                     const isPending = existingFriendship?.status === "pending";
+                    const idLabel = st.sjTutorId || st.registrationNumber;
 
                     return (
                       <div
@@ -1005,8 +1076,11 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                           </div>
                           <div className="min-w-0">
                             <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{st.displayName}</h4>
-                            {st.registrationNumber && (
-                              <p className="text-[10px] text-slate-400 font-mono">ID: {st.registrationNumber}</p>
+                            {st.email && (
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{st.email}</p>
+                            )}
+                            {idLabel && (
+                              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-mono truncate">ID: {idLabel}</p>
                             )}
                           </div>
                         </div>
@@ -1068,7 +1142,13 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                   ) : (
                     <div className="space-y-2.5">
                       {pendingRequests.map((req) => {
-                        const reqUser = req.userDetails?.[req.requestedBy] || { displayName: "Student", photoURL: "" };
+                        const dirReq = directoryByUid.get(req.requestedBy);
+                        const storedReq = req.userDetails?.[req.requestedBy];
+                        const reqUser = {
+                          displayName: storedReq?.displayName || dirReq?.displayName || "Student",
+                          photoURL: storedReq?.photoURL || dirReq?.photoURL || "",
+                          email: storedReq?.email || dirReq?.email || "",
+                        };
 
                         return (
                           <div
@@ -1085,7 +1165,10 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                               </div>
                               <div className="min-w-0">
                                 <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{reqUser.displayName}</h4>
-                                <p className="text-[10px] text-slate-400">Wants to connect with you</p>
+                                {reqUser.email && (
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{reqUser.email}</p>
+                                )}
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400">Wants to connect with you</p>
                               </div>
                             </div>
 
@@ -1127,7 +1210,13 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                     <div className="space-y-2.5">
                       {sentRequests.map((req) => {
                         const targetUid = req.users.find((u) => u !== activeUserUid) || "";
-                        const targetDetails = req.userDetails?.[targetUid] || { displayName: "Student", photoURL: "" };
+                        const dirTarget = directoryByUid.get(targetUid);
+                        const storedTarget = req.userDetails?.[targetUid];
+                        const targetDetails = {
+                          displayName: storedTarget?.displayName || dirTarget?.displayName || "Student",
+                          photoURL: storedTarget?.photoURL || dirTarget?.photoURL || "",
+                          email: storedTarget?.email || dirTarget?.email || "",
+                        };
 
                         return (
                           <div
@@ -1144,6 +1233,9 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                               </div>
                               <div className="min-w-0">
                                 <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{targetDetails.displayName}</h4>
+                                {targetDetails.email && (
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{targetDetails.email}</p>
+                                )}
                                 <p className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
                                   <Clock className="w-3 h-3" />
                                   <span>Waiting for approval</span>

@@ -331,8 +331,8 @@ export async function handleSocialAuth(
           // ignore storage quota
         }
 
-        // Persist to Firestore in background without blocking login
-        Promise.allSettled([
+        // Persist to Firestore before returning (with 4.5s ceiling so login never stalls)
+        const persistGoogleProvision = Promise.allSettled([
           setDoc(
             userDocRef,
             {
@@ -370,6 +370,11 @@ export async function handleSocialAuth(
         ]).catch((autoErr) => {
           console.warn("Google auto-provision notice:", autoErr);
         });
+
+        await Promise.race([
+          persistGoogleProvision,
+          new Promise<void>((resolve) => setTimeout(resolve, 4500)),
+        ]);
 
         try {
           window.dispatchEvent(new Event("sjtutor_user_logged_in"));
@@ -472,14 +477,16 @@ export async function handleSocialAuth(
       // ignore storage quota
     }
 
-    // Ensure sjTutorId and Google offer fields are synced to Firestore in background
-    Promise.allSettled([
+    // Ensure uid, sjTutorId, email, and Google offer fields are synced to Firestore
+    const syncReturningSocial = Promise.allSettled([
       setDoc(
         userDocRef,
         {
           ...upgradedFields,
+          uid: currentUser.uid,
           sjTutorId: ensuredSjTutorId,
           registrationNumber: mergedUser.registrationNumber,
+          name: mergedUser.displayName,
           displayName: mergedUser.displayName,
           email: mergedUser.email,
           photoURL: mergedUser.photoURL,
@@ -500,6 +507,11 @@ export async function handleSocialAuth(
         { merge: true }
       ),
     ]).catch(() => {});
+
+    await Promise.race([
+      syncReturningSocial,
+      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+    ]);
 
     try {
       window.dispatchEvent(new Event("sjtutor_user_logged_in"));
