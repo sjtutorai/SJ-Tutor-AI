@@ -4363,6 +4363,43 @@ const App: React.FC = () => {
                 setSharedContent(null);
               }}
               onComplete={handleQuizComplete}
+              onSaveScore={async (finalScore) => {
+                if (isViewingShared && sharedContent && user) {
+                  const newItem: HistoryItem = {
+                    id: createFirestoreHistoryId(user.uid),
+                    type: AppMode.QUIZ,
+                    title: sharedContent.title || formData.chapterName || "Shared Quiz",
+                    subtitle: sharedContent.subtitle || `${formData.gradeClass || "General"} • ${formData.subject || "Quiz"}`,
+                    timestamp: Date.now(),
+                    content: quizData,
+                    score: finalScore,
+                    formData: { ...formData },
+                  };
+                  setHistory((prev) => [newItem, ...prev.filter((h) => h.id !== newItem.id)]);
+                  await saveHistoryItemToFirestore(user.uid, newItem);
+                } else if (currentHistoryId) {
+                  const existingItem = history.find((item) => item.id === currentHistoryId);
+                  if (existingItem) {
+                    const updatedItem = { ...existingItem, score: finalScore };
+                    setHistory((prev) =>
+                      prev.map((item) => (item.id === currentHistoryId ? updatedItem : item)),
+                    );
+                    if (user) {
+                      await saveHistoryItemToFirestore(user.uid, updatedItem);
+                    }
+                  }
+                }
+                triggerToast(
+                  "Score Saved! 🎯",
+                  `Your score (${finalScore}/${quizData.length}) has been saved to your dashboard.`,
+                  "Quiz Updates",
+                );
+                setActiveDailyTaskId(null);
+                setIsViewingShared(false);
+                setSharedContent(null);
+                setIsAddedSharedContent(false);
+                navigateToMode(AppMode.DASHBOARD);
+              }}
               existingScore={existingQuizScore}
               isViewingShared={isViewingShared}
               onAddToMyList={handleAddSharedToMyList}

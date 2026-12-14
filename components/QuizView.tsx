@@ -32,6 +32,7 @@ interface QuizViewProps {
   userDisplayName?: string;
   activeDailyTaskId?: string | null;
   onDailyTaskCompleted?: (taskId: string) => void;
+  onSaveScore?: (finalScore: number) => Promise<void> | void;
 }
 
 const LOADING_STEPS = [
@@ -60,6 +61,7 @@ const QuizView: React.FC<QuizViewProps> = ({
   userDisplayName,
   activeDailyTaskId,
   onDailyTaskCompleted,
+  onSaveScore,
 }) => {
   const { triggerToast } = useNotifications();
   const {
@@ -117,12 +119,15 @@ const QuizView: React.FC<QuizViewProps> = ({
   const [countedScore, setCountedScore] = useState(0);
   const [ringProgress, setRingProgress] = useState(0);
 
-  const handleSaveClick = () => {
-    if (onAddToMyList) {
+  const handleSaveClick = async () => {
+    if (localSaved) return;
+    setLocalSaved(true);
+    setShowResultModal(false);
+    setQuizOrExamActive(false);
+    if (onSaveScore) {
+      await onSaveScore(score);
+    } else if (onAddToMyList) {
       onAddToMyList();
-    } else {
-      setLocalSaved(true);
-      setTimeout(() => setLocalSaved(false), 4000);
     }
   };
 
@@ -320,6 +325,66 @@ const QuizView: React.FC<QuizViewProps> = ({
       }
     }
   };
+
+  // Allow choosing options via keyboard letters (A, B, C, D) in addition to mouse clicks
+  useEffect(() => {
+    if (quizCompleted || showResultModal || isExportOpen) return;
+
+    const handleQuizKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toUpperCase();
+      const optionCount = currentQuestion?.options?.length ?? 0;
+
+      // Map A, B, C, D (or up to optionCount) -> 0, 1, 2, 3...
+      if (key.length === 1 && key >= 'A' && key <= 'Z') {
+        const optionIdx = key.charCodeAt(0) - 65;
+        if (optionIdx >= 0 && optionIdx < optionCount) {
+          e.preventDefault();
+          handleOptionSelect(optionIdx);
+          return;
+        }
+      }
+
+      if (e.key === 'ArrowLeft' && currentIndex > 0) {
+        e.preventDefault();
+        handlePrevious();
+      } else if (e.key === 'ArrowRight' && currentIndex < questions.length - 1) {
+        e.preventDefault();
+        handleNext();
+      } else if (
+        e.key === 'Enter' &&
+        target?.tagName !== 'BUTTON' &&
+        target?.tagName !== 'A' &&
+        userAnswers[currentIndex] !== null
+      ) {
+        e.preventDefault();
+        handleNext();
+      }
+    };
+
+    window.addEventListener('keydown', handleQuizKeyDown);
+    return () => window.removeEventListener('keydown', handleQuizKeyDown);
+  }, [
+    quizCompleted,
+    showResultModal,
+    isExportOpen,
+    currentIndex,
+    currentQuestion,
+    questions.length,
+    userAnswers,
+  ]);
 
   const handleShare = (platform: string) => {
     const text = `I scored ${score}/${questions.length} on my SJ Tutor AI Quiz! 🎓`;
@@ -637,15 +702,15 @@ const QuizView: React.FC<QuizViewProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <button
                       onClick={handleSaveClick}
-                      disabled={isAddedToList || localSaved}
-                      className={`p-3 border rounded-xl font-bold text-xs flex flex-col items-center justify-center gap-1.5 shadow-xs transition ${
-                        (isAddedToList || localSaved)
+                      disabled={localSaved}
+                      className={`p-3 border rounded-xl font-bold text-xs flex flex-col items-center justify-center gap-1.5 shadow-xs transition cursor-pointer ${
+                        localSaved
                           ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/50 text-emerald-600 dark:text-emerald-400 cursor-not-allowed shadow-none'
                           : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:scale-[1.02]'
                       }`}
                     >
-                      <Check className={`w-4 h-4 ${(isAddedToList || localSaved) ? 'text-emerald-500' : 'text-slate-400'}`} />
-                      <span>{(isAddedToList || localSaved) ? "Saved" : "Save Score"}</span>
+                      <Check className={`w-4 h-4 ${localSaved ? 'text-emerald-500' : 'text-slate-400'}`} />
+                      <span>{localSaved ? "Saved" : "Save Score"}</span>
                     </button>
 
                     <button
@@ -888,6 +953,9 @@ const QuizView: React.FC<QuizViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <span className="hidden sm:inline-flex items-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                Click or press A–{String.fromCharCode(64 + Math.max(1, currentQuestion?.options?.length || 4))}
+              </span>
               <span className="font-mono tabular-nums font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg text-[11px]">
                 Answered {userAnswers.filter((a) => a !== null).length}/{questions.length}
               </span>
@@ -910,6 +978,7 @@ const QuizView: React.FC<QuizViewProps> = ({
                 {currentQuestion?.options.map((option, idx) => {
                   const selectedIdx = userAnswers[currentIndex];
                   const isSelected = selectedIdx === idx;
+                  const optionLetter = String.fromCharCode(65 + idx);
 
                   const optionClass = isSelected
                     ? "border-primary-500 bg-primary-50 dark:bg-primary-950/25 ring-1 ring-primary-500 text-primary-700 dark:text-primary-300 font-semibold shadow-sm"
@@ -918,6 +987,8 @@ const QuizView: React.FC<QuizViewProps> = ({
                   return (
                     <motion.button
                       key={`${currentIndex}-opt-${idx}`}
+                      type="button"
+                      aria-keyshortcuts={optionLetter}
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.22, delay: idx * 0.04, ease: [0.16, 1, 0.3, 1] }}
@@ -933,7 +1004,7 @@ const QuizView: React.FC<QuizViewProps> = ({
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                           }`}
                         >
-                          {String.fromCharCode(65 + idx)}
+                          {optionLetter}
                         </span>
                         <span className="font-medium text-sm sm:text-base break-words">{option}</span>
                       </div>
