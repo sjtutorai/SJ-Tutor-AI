@@ -1505,8 +1505,33 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
                               </span>
                             </div>
                           ) : (
-                            <div className="markdown-body text-[15px] leading-7 text-slate-800 dark:text-slate-100 [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-slate-200 dark:[&_pre]:border-white/10 [&_pre]:overflow-x-auto">
-                              <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.text}</ReactMarkdown>
+                            <div className="markdown-body text-[15px] leading-7 text-slate-800 dark:text-slate-100 [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-slate-200 dark:[&_pre]:border-white/10 [&_pre]:overflow-x-auto [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-slate-900 dark:[&_h2]:text-white [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
+                              <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
+                                components={{
+                                  a: ({ href, children }) => {
+                                    const safeHref =
+                                      typeof href === 'string' && /^https?:\/\//i.test(href.trim())
+                                        ? href.trim()
+                                        : undefined;
+                                    if (!safeHref) {
+                                      return <span className="font-medium text-indigo-600 dark:text-indigo-400">{children}</span>;
+                                    }
+                                    return (
+                                      <a
+                                        href={safeHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-medium text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:text-indigo-700 dark:hover:text-indigo-300"
+                                      >
+                                        {children}
+                                      </a>
+                                    );
+                                  },
+                                }}
+                              >
+                                {msg.text}
+                              </ReactMarkdown>
                               {msg.isStreaming && (
                                 <span className="inline-block w-1.5 h-4 ml-1 align-middle bg-slate-700 dark:bg-slate-200 animate-pulse rounded-xs" />
                               )}

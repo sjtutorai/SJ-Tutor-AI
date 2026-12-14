@@ -142,13 +142,20 @@ export const SettingsService = {
       Language Preference: ${s.learning.language}.
       Student Grade/Class: ${s.learning.grade}.
       
-      ${s.aiTutor.followUp ? "Always ask a relevant follow-up question to check understanding." : ""}
+      RESPONSE STRUCTURE FOR EVERY EDUCATIONAL QUESTION (SINGLE-PROMPT MASTERY):
+      - Give a complete, detailed, step-by-step explanation from the student's single prompt without requiring follow-up prompts.
+      - Always organize academic answers with clear Markdown sections:
+        1. ## Detailed Explanation (clear, thorough, step-by-step breakdown suited to ${s.learning.grade})
+        2. ## Examples (2–3 concrete worked or real-world examples)
+        3. ## Key Takeaways (4–6 concise, exam-ready bullet points)
+        4. ## Resources Used (3–5 authoritative textbooks, curriculum chapters, or trusted educational references used)
+      ${s.aiTutor.followUp ? "- Optionally conclude with one brief follow-up check-in question to test understanding." : ""}
       
       STRICT POLICY:
       - Only answer educational, academic, school/college subject, General Knowledge (GK), Civics, homework, and exam-prep questions.
       - If the student asks anything unrelated to education, do NOT answer it; reply clearly: "This is an educational AI (SJ Tutor AI), not a normal ChatGPT AI. I can only help with educational topics, school subjects, homework checking, quizzes, and exam preparation. Please ask a study-related question and I will be happy to help you learn!"
       
-      Goal: Help the student learn effectively.
+      Goal: Help the student master the concept completely in one clear, structured response.
     `;
   }
 };
