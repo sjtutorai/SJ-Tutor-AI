@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import authRoutes from "./server/routes/auth.js";
 import geminiRoutes, { serverGeminiKeyManager } from "./server/routes/gemini.js";
 import gamificationRoutes from "./server/routes/gamification.js";
+import { mountPluginDiscoveryRoutes, pluginRouter, mcpRouter } from "./server/routes/plugin.js";
 import { pushNotificationService } from "./server/services/pushNotificationService.js";
 import { setupGeminiLiveWebSocket } from "./server/services/geminiLiveService.js";
 import { getFirebaseBackendStatus, verifyFirebaseUserWithBackend, checkFirebaseEmailWithBackend } from "./server/services/firebaseBackendService.js";
@@ -82,6 +83,12 @@ app.use((req, res, next) => {
 app.use(["/api/ai", "/api/gemini"], geminiRoutes);
 app.use("/api/gamification", gamificationRoutes);
 
+// Mount Universal AI Plugin & MCP (Model Context Protocol) Endpoints
+// Enables ChatGPT Custom GPT Actions, Claude/Cursor/Windsurf MCP, Gemini Extensions & AI agents
+mountPluginDiscoveryRoutes(app);
+app.use("/api/plugin", pluginRouter);
+app.use("/api/mcp", mcpRouter);
+
 // SEO Crawler endpoints
 app.get("/robots.txt", (req, res) => {
   const robotsPath = path.resolve(process.cwd(), "public", "robots.txt");
@@ -104,6 +111,11 @@ Allow: /terms
 Allow: /about
 Allow: /features
 Allow: /contact
+Allow: /plugin
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
+Allow: /openapi.yaml
+Allow: /llms.txt
 Allow: /*.jpg$
 Allow: /*.png$
 Allow: /*.ico$
@@ -149,6 +161,11 @@ Allow: /terms
 Allow: /about
 Allow: /features
 Allow: /contact
+Allow: /plugin
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
+Allow: /openapi.yaml
+Allow: /llms.txt
 Allow: /*.jpg$
 Allow: /*.png$
 Allow: /*.ico$
@@ -216,6 +233,11 @@ app.get("/sitemap.xml", (req, res) => {
     <loc>https://sjtutorai.vercel.app/contact</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://sjtutorai.vercel.app/plugin</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
   </url>
 </urlset>`);
   }

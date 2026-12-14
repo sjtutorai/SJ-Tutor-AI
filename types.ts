@@ -19,6 +19,7 @@ export enum AppMode {
   GROUPS = 'GROUPS',
   GROUP_INVITE = 'GROUP_INVITE',
   REWARDS = 'REWARDS',
+  PLUGIN = 'PLUGIN',
 }
 
 export type DifficultyLevel = 'Easy' | 'Medium' | 'Hard';
@@ -109,7 +110,7 @@ export interface UserProfile {
   learningGoal?: string;
   learningStyle?: 'Visual' | 'Auditory' | 'Reading/Writing' | 'Kinesthetic';
   credits: number;
-  planType?: 'Free' | 'Starter' | 'Scholar' | 'Achiever';
+  planType?: 'Free' | 'Starter' | 'Scholar' | 'Achiever' | 'Academic Pro';
   provider?: string;
   planActivatedAt?: number;
   planExpiryDate?: number;

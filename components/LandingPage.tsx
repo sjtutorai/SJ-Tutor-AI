@@ -1672,11 +1672,11 @@ export default function LandingPage({ onGetStarted, onNavigateToLegal }: Landing
                 </div>
 
                 <div className="flex items-baseline gap-1 text-white">
-                  <span className="text-5xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-r from-blue-300 via-cyan-300 to-purple-300">₹999</span>
-                  <span className="text-xs text-slate-400 font-bold uppercase tracking-widest">/ Month</span>
+                  <span className="text-5xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-r from-blue-300 via-cyan-300 to-purple-300">₹500</span>
+                  <span className="text-xs text-slate-400 font-bold uppercase tracking-widest">/ Year</span>
                 </div>
 
-                <p className="text-xs text-slate-300">Perfect for students looking to completely master their syllabus roots and score A+ grades.</p>
+                <p className="text-xs text-slate-300">Full-year Academic Pro access for students looking to master their syllabus and score A+ grades at ₹500/Year.</p>
 
                 <ul className="space-y-3.5 pt-6 border-t border-slate-800">
                   <li className="flex items-center gap-3 text-xs text-blue-300 font-semibold">

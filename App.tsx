@@ -51,6 +51,7 @@ import Tutorial from "./components/Tutorial";
 import { useStreak } from "./components/StreakContext";
 import { useGamification } from "./components/GamificationContext";
 import RewardsStoreView from "./components/RewardsStoreView";
+import { PluginHubView } from "./components/PluginHubView";
 import { ShoppingBagCoinIcon } from "./components/ShoppingBagCoinIcon";
 import { EquippedAvatarCrest } from "./components/RewardArtwork";
 import { safeLocalStorageSet } from "./utils/storageGuard";
@@ -78,6 +79,8 @@ import {
   getGroupBySlugOrId,
   formatGroupSlug,
   saveNotesToFirestore,
+  createFirestoreHistoryId,
+  getHistoryItemByIdFromFirestore,
 } from "./utils/firebaseUtils";
 import Logo from "./components/Logo";
 import { GeminiService } from "./services/geminiService";
@@ -135,6 +138,7 @@ import {
   Laptop,
   Coins,
   Zap,
+  Blocks,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -461,6 +465,16 @@ const App: React.FC = () => {
     }
   });
 
+  const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(() => {
+    if (initialRoute.sessionId) return initialRoute.sessionId;
+    if (initialRoute.mode === AppMode.TUTOR) return createFirestoreHistoryId();
+    return null;
+  });
+  const [tutorResetNonce, setTutorResetNonce] = useState(0);
+  const [pendingUrlSessionId, setPendingUrlSessionId] = useState<string | null>(
+    () => initialRoute.sessionId || null,
+  );
+
   useEffect(() => {
     if (user) {
       try {
@@ -473,6 +487,7 @@ const App: React.FC = () => {
     // Keep browser address bar and document title in sync for every feature
     // Never overwrite URL while processing a Firebase passwordless email sign-in link
     if (
+      !authLoading &&
       !showAuthModal &&
       !showPremiumModal &&
       !isProcessingEmailLink &&
@@ -482,6 +497,7 @@ const App: React.FC = () => {
     ) {
       syncBrowserUrl(mode, {
         shareId: publicShareId,
+        sessionId: currentHistoryId,
         groupSlug: mode === AppMode.GROUPS ? activeGroupSlug : null,
         isAuthenticated: Boolean(user),
       });
@@ -489,6 +505,8 @@ const App: React.FC = () => {
   }, [
     mode,
     user,
+    authLoading,
+    currentHistoryId,
     showAuthModal,
     showPremiumModal,
     publicShareId,
@@ -515,6 +533,17 @@ const App: React.FC = () => {
       setShowPremiumModal(route.isPremiumModalOpen);
       if (route.publicShareId) {
         setPublicShareId(route.publicShareId);
+      }
+      if (route.sessionId) {
+        setCurrentHistoryId(route.sessionId);
+        setPendingUrlSessionId(route.sessionId);
+      } else if (
+        route.mode !== AppMode.TUTOR &&
+        route.mode !== AppMode.QUIZ &&
+        route.mode !== AppMode.SUMMARY &&
+        route.mode !== AppMode.HOMEWORK
+      ) {
+        setCurrentHistoryId(null);
       }
       document.title = route.title;
     };
@@ -781,10 +810,64 @@ const App: React.FC = () => {
   const [dashboardView, setDashboardView] = useState<AppMode | "OVERVIEW">(
     "OVERVIEW",
   );
-  const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null);
   const [sharedContent, setSharedContent] = useState<any | null>(null);
   const [isViewingShared, setIsViewingShared] = useState(false);
   const [isAddedSharedContent, setIsAddedSharedContent] = useState(false);
+
+  // Hydrate direct session URLs (/quiz/<firestoreId>, /summary/<firestoreId>, /homework/<firestoreId>, /tutor/<firestoreId>)
+  useEffect(() => {
+    if (!pendingUrlSessionId || authLoading) return;
+
+    let cancelled = false;
+    const resolveSessionFromUrl = async () => {
+      const targetId = pendingUrlSessionId;
+      // 1. Check already loaded local history
+      const localMatch = history.find((h) => h.id === targetId);
+      if (localMatch) {
+        if (!cancelled) {
+          loadHistoryItem(localMatch);
+          setPendingUrlSessionId(null);
+        }
+        return;
+      }
+
+      // 2. Fetch directly from Firestore users/{uid}/history/{targetId}
+      const ownerUid = user ? user.uid : "guest";
+      try {
+        const fetched = await getHistoryItemByIdFromFirestore(ownerUid, targetId);
+        if (!cancelled && fetched) {
+          setHistory((prev) => [fetched, ...prev.filter((h) => h.id !== fetched.id)]);
+          loadHistoryItem(fetched);
+          setPendingUrlSessionId(null);
+          return;
+        }
+      } catch (err) {
+        console.warn("Could not fetch session by Firestore ID:", err);
+      }
+
+      // 3. Fallback for legacy public share links such as /quiz/<shareId>
+      if (!cancelled && mode !== AppMode.TUTOR) {
+        try {
+          const shared = await getSharedContent(targetId);
+          if (!cancelled && shared) {
+            setPublicShareId(targetId);
+            setMode(AppMode.SHARED_CONTENT);
+          }
+        } catch {
+          // Not a public share link either
+        }
+      }
+
+      if (!cancelled) {
+        setPendingUrlSessionId(null);
+      }
+    };
+
+    resolveSessionFromUrl();
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingUrlSessionId, authLoading, user?.uid, historyLoadedUid]);
 
   // Always start views (including Recent Quizzes / History views) at the top
   useEffect(() => {
@@ -954,6 +1037,13 @@ const App: React.FC = () => {
           noindex: true,
         });
         break;
+      case AppMode.PLUGIN:
+        SEOService.updateSEO({
+          title: 'AI Plugin & MCP Integration | SJ Tutor AI',
+          description: 'Connect SJ Tutor AI as a plugin in ChatGPT (Custom GPT Actions), Claude, Cursor, Windsurf (MCP), and Gemini.',
+          canonicalPath: '/plugin',
+        });
+        break;
       case AppMode.ID_CARD:
         SEOService.updateSEO({
           title: 'Digital Student ID Card | SJ Tutor AI',
@@ -994,18 +1084,26 @@ const App: React.FC = () => {
     setHomeworkFiles([]);
     setQuizData(null);
     setExistingQuizScore(undefined);
-    if (newMode !== AppMode.TUTOR) {
-      setCurrentHistoryId(null);
-    } else if (!currentHistoryId) {
-      const recentTutor = history.find((h) => h.type === AppMode.TUTOR);
-      if (recentTutor) {
-        setCurrentHistoryId(recentTutor.id);
+    let nextSessionId: string | null = null;
+    if (newMode === AppMode.TUTOR) {
+      try {
+        localStorage.removeItem("sjtutor_active_chat_state");
+      } catch {
+        // ignore storage errors
       }
+      nextSessionId = createFirestoreHistoryId(user?.uid);
+      setCurrentHistoryId(nextSessionId);
+      setTutorResetNonce((n) => n + 1);
+    } else {
+      setCurrentHistoryId(null);
     }
     setError(null);
 
-    // Sync browser URL to feature route
-    syncBrowserUrl(newMode);
+    // Sync browser URL to feature route (with fresh Firestore ID when entering AI Tutor New Chat)
+    syncBrowserUrl(newMode, {
+      sessionId: nextSessionId,
+      isAuthenticated: Boolean(user),
+    });
 
     // Reset form with Settings defaults (falling back to profile defaults)
     const settings = SettingsService.getSettings();
@@ -2503,17 +2601,24 @@ const App: React.FC = () => {
 
   const handlePaymentSuccess = (
     creditsToAdd: number,
-    planName: "STARTER" | "SCHOLAR" | "ACHIEVER",
+    planName: "STARTER" | "SCHOLAR" | "ACHIEVER" | "ACADEMIC_PRO",
   ) => {
-    const planTypeMap: Record<string, "Starter" | "Scholar" | "Achiever"> = {
+    const planTypeMap: Record<
+      "STARTER" | "SCHOLAR" | "ACHIEVER" | "ACADEMIC_PRO",
+      "Starter" | "Scholar" | "Achiever" | "Academic Pro"
+    > = {
       STARTER: "Starter",
       SCHOLAR: "Scholar",
       ACHIEVER: "Achiever",
+      ACADEMIC_PRO: "Academic Pro",
     };
     const updatedProfile: UserProfile = {
       ...userProfile,
       credits: userProfile.credits + creditsToAdd,
       planType: planTypeMap[planName],
+      ...(planName === "ACADEMIC_PRO"
+        ? { planExpiryDate: Date.now() + 365 * 24 * 60 * 60 * 1000 }
+        : {}),
     };
     handleProfileSave(updatedProfile);
   };
@@ -2666,7 +2771,7 @@ const App: React.FC = () => {
   };
 
   const addToHistory = (type: AppMode, content: any) => {
-    const newId = `hist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const newId = createFirestoreHistoryId(user?.uid);
     const newItem: HistoryItem = {
       id: newId,
       type,
@@ -2678,6 +2783,10 @@ const App: React.FC = () => {
     };
     setHistory((prev) => [newItem, ...prev.filter((h) => h.id !== newId)]);
     setCurrentHistoryId(newId);
+    syncBrowserUrl(type, {
+      sessionId: newId,
+      isAuthenticated: Boolean(user),
+    });
 
     if (user) {
       saveHistoryItemToFirestore(user.uid, newItem);
@@ -3085,11 +3194,14 @@ const App: React.FC = () => {
     }
     setCurrentHistoryId(item.id);
 
+    let targetMode: AppMode | null = null;
     if (item.type === AppMode.SUMMARY) {
       setSummaryContent(item.content);
+      targetMode = AppMode.SUMMARY;
       setMode(AppMode.SUMMARY);
     } else if (item.type === AppMode.ESSAY || item.type === AppMode.HOMEWORK) {
       setHomeworkContent(item.content);
+      targetMode = AppMode.HOMEWORK;
       setMode(AppMode.HOMEWORK);
     } else if (item.type === AppMode.QUIZ) {
       const rawQuestions = Array.isArray(item.content)
@@ -3099,9 +3211,18 @@ const App: React.FC = () => {
         : [];
       setQuizData(rawQuestions.length > 0 ? rawQuestions : null);
       setExistingQuizScore(item.score);
+      targetMode = AppMode.QUIZ;
       setMode(AppMode.QUIZ);
     } else if (item.type === AppMode.TUTOR) {
+      targetMode = AppMode.TUTOR;
       setMode(AppMode.TUTOR);
+    }
+
+    if (targetMode) {
+      syncBrowserUrl(targetMode, {
+        sessionId: item.id,
+        isAuthenticated: Boolean(user),
+      });
     }
   };
 
@@ -3372,6 +3493,7 @@ const App: React.FC = () => {
     { id: AppMode.NOTES, label: "Notes & Schedule", icon: Calendar },
     { id: AppMode.TIMER, label: "Study Timer", icon: Clock },
     { id: AppMode.REWARDS, label: "Rewards Store", icon: ShoppingBagCoinIcon },
+    { id: AppMode.PLUGIN, label: "AI Plugin", icon: Blocks },
     { id: AppMode.SETTINGS, label: "Settings", icon: Settings },
   ];
 
@@ -3819,6 +3941,8 @@ const App: React.FC = () => {
                     setMode(AppMode.ID_CARD);
                   } else if (card.id === AppMode.NOTIFICATIONS) {
                     setMode(AppMode.NOTIFICATIONS);
+                  } else if (card.id === AppMode.TUTOR) {
+                    navigateToMode(AppMode.TUTOR);
                   } else {
                     setDashboardView(card.id as any);
                   }
@@ -4357,7 +4481,8 @@ const App: React.FC = () => {
                   const tutorItemContent = {
                     messages: msgs,
                   };
-                  const targetSessionId = sessionId || currentHistoryId || `session_${Date.now()}`;
+                  const targetSessionId =
+                    sessionId || currentHistoryId || createFirestoreHistoryId(user?.uid);
                   // Check if already in history to update or add
                   const existing = history.find(
                     (h) =>
@@ -4400,6 +4525,10 @@ const App: React.FC = () => {
                     setHistory((prev) => [newItem, ...prev.filter((h) => h.id !== targetSessionId)]);
                     if (!isEndingSession) {
                       setCurrentHistoryId(targetSessionId);
+                      syncBrowserUrl(AppMode.TUTOR, {
+                        sessionId: targetSessionId,
+                        isAuthenticated: Boolean(user),
+                      });
                     }
                     if (user) {
                       saveHistoryItemToFirestore(user.uid, newItem);
@@ -4418,24 +4547,46 @@ const App: React.FC = () => {
               recentSessions={history.filter((h) => h.type === AppMode.TUTOR)}
               fullHistory={history}
               activeSessionId={currentHistoryId}
-              onSelectSession={(id) => setCurrentHistoryId(id)}
-              onNewSession={() => setCurrentHistoryId(null)}
+              newChatNonce={tutorResetNonce}
+              onSelectSession={(id) => {
+                setCurrentHistoryId(id);
+                if (id) {
+                  syncBrowserUrl(AppMode.TUTOR, {
+                    sessionId: id,
+                    isAuthenticated: Boolean(user),
+                  });
+                }
+              }}
+              onNewSession={(newId) => {
+                const nextId = newId || createFirestoreHistoryId(user?.uid);
+                setCurrentHistoryId(nextId);
+                syncBrowserUrl(AppMode.TUTOR, {
+                  sessionId: nextId,
+                  isAuthenticated: Boolean(user),
+                });
+              }}
               onDeleteSession={async (sessionId) => {
                 const updatedHistory = history.filter(h => h.id !== sessionId);
                 setHistory(updatedHistory);
                 const currentUid = user ? user.uid : "guest";
                 safeLocalStorageSet(`history_${currentUid}`, JSON.stringify(updatedHistory));
                 if (currentHistoryId === sessionId) {
-                  setCurrentHistoryId(null);
+                  const freshId = createFirestoreHistoryId(user?.uid);
+                  setCurrentHistoryId(freshId);
+                  setTutorResetNonce((n) => n + 1);
+                  syncBrowserUrl(AppMode.TUTOR, {
+                    sessionId: freshId,
+                    isAuthenticated: Boolean(user),
+                  });
                 }
                 await deleteHistoryItemFromFirestore(currentUid, sessionId);
                 triggerToast("Session Deleted 🗑️", "AI Tutor session was removed from your history.", "AI Tutor");
               }}
-              onCreateQuiz={() => setMode(AppMode.QUIZ)}
-              onBackToDashboard={() => setMode(AppMode.DASHBOARD)}
+              onCreateQuiz={() => navigateToMode(AppMode.QUIZ)}
+              onBackToDashboard={() => navigateToMode(AppMode.DASHBOARD)}
               userId={user ? user.uid : undefined}
               currentTheme={SettingsService.getSettings().appearance.theme}
-              onNavigateToNotes={() => setMode(AppMode.NOTES)}
+              onNavigateToNotes={() => navigateToMode(AppMode.NOTES)}
             />
           </div>
         );
@@ -4475,6 +4626,13 @@ const App: React.FC = () => {
               userProfile={userProfile}
               onNavigateMode={navigateToMode}
             />
+          </div>
+        );
+
+      case AppMode.PLUGIN:
+        return (
+          <div className="w-full min-w-0 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <PluginHubView />
           </div>
         );
 
@@ -4805,7 +4963,8 @@ const App: React.FC = () => {
     const isPublicPage =
       mode === AppMode.ABOUT ||
       mode === AppMode.PRIVACY ||
-      mode === AppMode.TERMS;
+      mode === AppMode.TERMS ||
+      mode === AppMode.PLUGIN;
 
     if (hasSharedContent || isPublicPage) {
       return (

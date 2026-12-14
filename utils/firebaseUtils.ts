@@ -176,6 +176,45 @@ export const saveHistoryItemToFirestore = async (uid: string, item: HistoryItem)
   }
 };
 
+/**
+ * Generates a real Firestore document ID under users/{uid}/history so every
+ * Quiz, Summary, AI Tutor, and Homework Solver session gets a genuine Firestore ID URL.
+ */
+export const createFirestoreHistoryId = (uid?: string | null): string => {
+  try {
+    const owner = uid && uid.trim() ? uid.trim() : "guest";
+    return doc(collection(db, "users", owner, "history")).id;
+  } catch {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let out = "";
+    for (let i = 0; i < 20; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return out;
+  }
+};
+
+export const getHistoryItemByIdFromFirestore = async (
+  uid: string,
+  historyId: string
+): Promise<HistoryItem | null> => {
+  if (!historyId) return null;
+  const cached = getOfflineRecentHistory(uid).find((item) => item.id === historyId) || null;
+  if (!uid || uid === "guest") return cached;
+  try {
+    const docRef = doc(db, "users", uid, "history", historyId);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const data = snap.data() as HistoryItem;
+      return { ...data, id: data.id || snap.id };
+    }
+    return cached;
+  } catch (err) {
+    console.warn("Firestore single history fetch failed (using local cache if present):", err);
+    return cached;
+  }
+};
+
 export const getHistoryFromFirestore = async (uid: string): Promise<HistoryItem[]> => {
   if (!uid || uid === "guest") return getOfflineRecentHistory(uid);
   const deletedIds = getDeletedHistoryIds(uid);

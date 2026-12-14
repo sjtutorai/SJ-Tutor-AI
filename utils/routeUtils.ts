@@ -8,6 +8,7 @@ export interface RouteState {
   authModalMode: "signin" | "signup";
   isPremiumModalOpen: boolean;
   publicShareId: string | null;
+  sessionId: string | null;
   groupInviteCode: string | null;
   groupSlug: string | null;
 }
@@ -32,6 +33,7 @@ export const ROUTE_PATH_MAP: Record<AppMode, string> = {
   [AppMode.SHARED_CONTENT]: "/share",
   [AppMode.GROUP_INVITE]: "/invite",
   [AppMode.REWARDS]: "/rewards",
+  [AppMode.PLUGIN]: "/plugin",
 };
 
 export const ROUTE_TITLES: Record<AppMode, string> = {
@@ -54,6 +56,7 @@ export const ROUTE_TITLES: Record<AppMode, string> = {
   [AppMode.SHARED_CONTENT]: "Shared Study Guide - SJ Tutor AI",
   [AppMode.GROUP_INVITE]: "Join Study Group - SJ Tutor AI",
   [AppMode.REWARDS]: "SJ Rewards Store - SJ Tutor AI",
+  [AppMode.PLUGIN]: "AI Plugin & MCP Integration - SJ Tutor AI",
 };
 
 /**
@@ -67,6 +70,7 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
   let authModalMode: "signin" | "signup" = "signin";
   let isPremiumModalOpen = false;
   let publicShareId: string | null = null;
+  let sessionId: string | null = null;
   let groupInviteCode: string | null = null;
   let groupSlug: string | null = null;
 
@@ -144,6 +148,8 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
     mode = AppMode.PROFILE;
   } else if (cleanPath === "/rewards" || cleanPath === "/rewards-store" || cleanPath === "/store") {
     mode = AppMode.REWARDS;
+  } else if (cleanPath === "/plugin" || cleanPath === "/plugins" || cleanPath === "/ai-plugin" || cleanPath === "/mcp") {
+    mode = AppMode.PLUGIN;
   } else if (cleanPath === "/settings" || cleanPath === "/preferences") {
     mode = AppMode.SETTINGS;
   } else if (cleanPath === "/notifications" || cleanPath === "/alerts") {
@@ -157,24 +163,43 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
   } else if (cleanPath === "/" || cleanPath === "/dashboard") {
     mode = AppMode.DASHBOARD;
   } else {
-    // Check type-specific custom share routes e.g. /quiz/abc or /summary/def
+    // Check session-scoped routes (e.g. /quiz/<firestoreId>, /summary/<firestoreId>, /homework/<firestoreId>, /tutor/<firestoreId>)
+    // Preserve exact segment casing from raw pathname since Firestore document IDs are case-sensitive!
     let isShareRoute = false;
-    const prefixes = ["/quiz/", "/summary/", "/notes/", "/homework/", "/tutor/"];
-    for (const prefix of prefixes) {
-      if (cleanPath.startsWith(prefix)) {
-        const segments = cleanPath.substring(prefix.length).split("/").filter(Boolean);
-        if (segments.length === 1) {
-          publicShareId = segments[0];
-          mode = AppMode.SHARED_CONTENT;
+    const rawCleanPath = (pathname || "/").replace(/\/$/, "") || "/";
+    const sessionPrefixMap: Array<{ prefix: string; targetMode: AppMode }> = [
+      { prefix: "/quiz/", targetMode: AppMode.QUIZ },
+      { prefix: "/summary/", targetMode: AppMode.SUMMARY },
+      { prefix: "/homework/", targetMode: AppMode.HOMEWORK },
+      { prefix: "/tutor/", targetMode: AppMode.TUTOR },
+    ];
+    for (const entry of sessionPrefixMap) {
+      if (cleanPath.startsWith(entry.prefix)) {
+        const rawSegments = rawCleanPath.substring(entry.prefix.length).split("/").filter(Boolean);
+        if (rawSegments.length === 1) {
+          mode = entry.targetMode;
+          sessionId = decodeURIComponent(rawSegments[0]);
           isShareRoute = true;
           break;
-        } else if (segments.length > 1) {
-          const prefixName = prefix.substring(1, prefix.length - 1);
-          publicShareId = `${prefixName}_${segments.join("_")}`;
+        } else if (rawSegments.length > 1) {
+          const prefixName = entry.prefix.substring(1, entry.prefix.length - 1);
+          publicShareId = `${prefixName}_${rawSegments.join("_")}`;
           mode = AppMode.SHARED_CONTENT;
           isShareRoute = true;
           break;
         }
+      }
+    }
+    if (!isShareRoute && cleanPath.startsWith("/notes/")) {
+      const rawSegments = rawCleanPath.substring(7).split("/").filter(Boolean);
+      if (rawSegments.length === 1) {
+        publicShareId = decodeURIComponent(rawSegments[0]);
+        mode = AppMode.SHARED_CONTENT;
+        isShareRoute = true;
+      } else if (rawSegments.length > 1) {
+        publicShareId = `notes_${rawSegments.join("_")}`;
+        mode = AppMode.SHARED_CONTENT;
+        isShareRoute = true;
       }
     }
 
@@ -184,7 +209,8 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
       if (singleSegmentMatch) {
         const candidateSlug = singleSegmentMatch[1];
         const isReserved = [
-          "favicon.ico", "robots.txt", "sitemap.xml", "manifest.json", "sw.js", "site.webmanifest"
+          "favicon.ico", "robots.txt", "sitemap.xml", "manifest.json", "sw.js", "site.webmanifest",
+          "openapi.json", "openapi.yaml", "llms.txt"
         ].includes(candidateSlug.toLowerCase());
         if (!isReserved) {
           groupInviteCode = candidateSlug;
@@ -218,6 +244,7 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
     authModalMode,
     isPremiumModalOpen,
     publicShareId,
+    sessionId,
     groupInviteCode,
     groupSlug,
   };
@@ -232,6 +259,7 @@ export const syncBrowserUrl = (
     replace?: boolean;
     modal?: "signin" | "signup" | "premium" | null;
     shareId?: string | null;
+    sessionId?: string | null;
     inviteCode?: string | null;
     groupSlug?: string | null;
     customTitle?: string;
@@ -250,7 +278,10 @@ export const syncBrowserUrl = (
     }
 
     const isPublicStaticMode =
-      mode === AppMode.ABOUT || mode === AppMode.PRIVACY || mode === AppMode.TERMS;
+      mode === AppMode.ABOUT ||
+      mode === AppMode.PRIVACY ||
+      mode === AppMode.TERMS ||
+      mode === AppMode.PLUGIN;
 
     let targetPath = ROUTE_PATH_MAP[mode] || "/dashboard";
     let targetTitle = ROUTE_TITLES[mode] || "SJ Tutor AI";
@@ -278,6 +309,14 @@ export const syncBrowserUrl = (
     } else if (mode === AppMode.SHARED_CONTENT && options.shareId) {
       targetPath = `/share/${options.shareId}`;
       targetTitle = "Shared Study Material - SJ Tutor AI";
+    } else if (
+      options.sessionId &&
+      (mode === AppMode.QUIZ ||
+        mode === AppMode.SUMMARY ||
+        mode === AppMode.HOMEWORK ||
+        mode === AppMode.TUTOR)
+    ) {
+      targetPath = `${ROUTE_PATH_MAP[mode]}/${encodeURIComponent(options.sessionId)}`;
     } else if (mode === AppMode.GROUP_INVITE && options.inviteCode) {
       targetPath = `/groups/${options.inviteCode}`;
       targetTitle = "Join Study Group - SJ Tutor AI";

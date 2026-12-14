@@ -35,6 +35,7 @@ import remarkGfm from 'remark-gfm';
 import { SettingsService } from '../services/settingsService';
 import { VoiceDictationSession } from '../services/audioService';
 import { useGamification } from './GamificationContext';
+import { createFirestoreHistoryId } from '../utils/firebaseUtils';
 
 let msgIdSeq = 0;
 function createUniqueMsgId(prefix: string): string {
@@ -269,7 +270,8 @@ interface TutorChatProps {
   onSelectSession?: (id: string | null) => void;
   onCreateQuiz?: () => void;
   onDeleteSession?: (sessionId: string) => Promise<void> | void;
-  onNewSession?: () => void;
+  onNewSession?: (newSessionId?: string) => void;
+  newChatNonce?: number;
   onBackToDashboard?: () => void;
   userId?: string;
   currentTheme?: string;
@@ -320,7 +322,9 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     onSelectSession,
     onDeleteSession,
     onNewSession,
+    newChatNonce = 0,
     onBackToDashboard,
+    userId,
   } = props;
 
   const [settingsVersion, setSettingsVersion] = useState(0);
@@ -358,38 +362,16 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     return window.innerWidth >= 1024;
   });
 
-  // Stable session identifier
+  // Stable Firestore document ID for this AI Tutor session
   const [currentSessionId, setCurrentSessionId] = useState<string>(() => {
     if (activeSessionId) return activeSessionId;
-    try {
-      const saved = localStorage.getItem('sjtutor_active_chat_state');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.sessionId && Array.isArray(parsed?.messages) && parsed.messages.length > 1) {
-          return parsed.sessionId;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return `session_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    return createFirestoreHistoryId(userId);
   });
 
   const [sessionTitle, setSessionTitle] = useState<string>(() => {
     if (activeSessionId && recentSessions) {
       const found = recentSessions.find((s) => s.id === activeSessionId);
       if (found?.title) return found.title;
-    }
-    try {
-      const saved = localStorage.getItem('sjtutor_active_chat_state');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.sessionTitle && Array.isArray(parsed?.messages) && parsed.messages.length > 1) {
-          return parsed.sessionTitle;
-        }
-      }
-    } catch {
-      // ignore
     }
     return `${subject} (${grade})`;
   });
@@ -414,17 +396,6 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
         return normalizeAndDedupeMessages(matched.content.messages);
       }
     }
-    try {
-      const saved = localStorage.getItem('sjtutor_active_chat_state');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed?.messages) && parsed.messages.length > 1) {
-          return normalizeAndDedupeMessages(parsed.messages);
-        }
-      }
-    } catch {
-      // ignore
-    }
     return [createWelcomeMessage()];
   });
 
@@ -444,8 +415,29 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
     sessionTitleRef.current = sessionTitle;
   }, [sessionTitle]);
 
-  // Sync messages when external activeSessionId changes
+  const lastHandledNonceRef = useRef<number>(newChatNonce);
+
+  // Sync messages when external activeSessionId changes OR when user clicks AI Tutor preset to start a fresh chat
   useEffect(() => {
+    if (newChatNonce !== lastHandledNonceRef.current) {
+      lastHandledNonceRef.current = newChatNonce;
+      const freshId = activeSessionId || createFirestoreHistoryId(userId);
+      currentSessionIdRef.current = freshId;
+      setCurrentSessionId(freshId);
+      const defaultTitle = `${subject} (${grade})`;
+      sessionTitleRef.current = defaultTitle;
+      setSessionTitle(defaultTitle);
+      const freshWelcome: ExtendedChatMessage[] = [createWelcomeMessage()];
+      messagesRef.current = freshWelcome;
+      setMessages(freshWelcome);
+      try {
+        localStorage.removeItem('sjtutor_active_chat_state');
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     if (activeSessionId && activeSessionId !== currentSessionIdRef.current) {
       setCurrentSessionId(activeSessionId);
       currentSessionIdRef.current = activeSessionId;
@@ -453,6 +445,10 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       if (matched?.title) {
         setSessionTitle(matched.title);
         sessionTitleRef.current = matched.title;
+      } else {
+        const defaultTitle = `${subject} (${grade})`;
+        setSessionTitle(defaultTitle);
+        sessionTitleRef.current = defaultTitle;
       }
       const rawMsgs = Array.isArray(matched?.content?.messages)
         ? matched.content.messages
@@ -466,9 +462,13 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
         const cleaned = normalizeAndDedupeMessages(rawMsgs);
         messagesRef.current = cleaned;
         setMessages(cleaned);
+      } else {
+        const freshWelcome: ExtendedChatMessage[] = [createWelcomeMessage()];
+        messagesRef.current = freshWelcome;
+        setMessages(freshWelcome);
       }
     }
-  }, [activeSessionId, initialMessages, recentSessions]);
+  }, [activeSessionId, initialMessages, recentSessions, newChatNonce, userId, subject, grade, createWelcomeMessage]);
 
   // Auto-save active chat silently in background
   const performAutoSave = useCallback(
@@ -736,7 +736,7 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       onSaveSession(messagesRef.current, derivedTitle, currentSessionIdRef.current, true);
     }
 
-    const newId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const newId = createFirestoreHistoryId(userId);
     currentSessionIdRef.current = newId;
     setCurrentSessionId(newId);
 
@@ -754,8 +754,8 @@ const TutorChat: React.FC<TutorChatProps> = (props) => {
       // ignore
     }
 
-    if (onSelectSession) onSelectSession(null);
-    if (onNewSession) onNewSession();
+    if (onSelectSession) onSelectSession(newId);
+    if (onNewSession) onNewSession(newId);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setIsSidebarOpen(false);
     }

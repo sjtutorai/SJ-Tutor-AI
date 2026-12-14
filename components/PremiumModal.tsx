@@ -6,13 +6,13 @@ import { calculateTrialInfo, TrialInfo } from './TrialTimerWidget';
 
 interface PremiumModalProps {
   onClose: () => void;
-  onPaymentSuccess?: (credits: number, planName: 'STARTER' | 'SCHOLAR' | 'ACHIEVER') => void;
+  onPaymentSuccess?: (credits: number, planName: 'STARTER' | 'SCHOLAR' | 'ACHIEVER' | 'ACADEMIC_PRO') => void;
   userProfile?: UserProfile;
   uid?: string;
 }
 
 const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }) => {
-  const [selectedPlan, setSelectedPlan] = useState<'STARTER' | 'SCHOLAR' | 'ACHIEVER'>('ACHIEVER');
+  const [selectedPlan, setSelectedPlan] = useState<'ACADEMIC_PRO' | 'STARTER' | 'SCHOLAR' | 'ACHIEVER'>('ACADEMIC_PRO');
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
   const [trial, setTrial] = useState<TrialInfo>(() => calculateTrialInfo(userProfile, uid));
@@ -47,9 +47,26 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
   const payeeName = 'SHIVABASAVARAJ SADASHIVAPPA JYOTI';
 
   const plans = {
+    ACADEMIC_PRO: {
+      name: 'Academic Pro',
+      price: 500,
+      billingCycle: '/ Year',
+      creditAmount: 99999,
+      generations: 'Unlimited Generations · 1 Full Year',
+      features: [
+        'Full 1-Year Academic Pro Access (₹500/Year)',
+        'Unlimited AI Tutor, Quiz, Summary & Homework Solver',
+        'Detailed Single-Prompt Explanations with Resources',
+        'Priority Speed, PDF Export & Smart Study Timetables',
+        'All Future AI Study Features Included for 12 Months',
+      ],
+      color: 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-400 dark:border-indigo-700 text-indigo-950 dark:text-indigo-100',
+      btnColor: 'bg-indigo-600 hover:bg-indigo-700'
+    },
     STARTER: {
       name: 'Starter',
       price: 99,
+      billingCycle: '',
       creditAmount: 500,
       generations: '500 Generations',
       features: ['500 AI Generations', 'Basic Support', 'Standard Speed', 'All Study Tools'],
@@ -59,6 +76,7 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
     SCHOLAR: {
       name: 'Scholar',
       price: 299,
+      billingCycle: '',
       creditAmount: 2000,
       generations: '2000 Generations',
       features: ['2000 AI Generations', 'Priority Support', 'Fast Generation', 'Export to PDF', 'All Study Modes'],
@@ -68,6 +86,7 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
     ACHIEVER: {
       name: 'Achiever',
       price: 499,
+      billingCycle: '',
       creditAmount: 99999,
       generations: 'Unlimited Generations',
       features: ['Unlimited Generations (99,999 Cr)', '24/7 Priority Support', 'Turbo Speed', 'All Future AI Features', 'Free for 1 Year with Google Login'],
@@ -78,7 +97,7 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
 
   const currentPlan = plans[selectedPlan];
 
-  const upiPayString = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(payeeName)}&am=${currentPlan.price}&cu=INR&tn=SJ%20Tutor%20AI%20${currentPlan.name}%20Plan`;
+  const upiPayString = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(payeeName)}&am=${currentPlan.price}&cu=INR&tn=${encodeURIComponent(`SJ Tutor AI ${currentPlan.name} Plan${currentPlan.billingCycle ? ' Yearly' : ''}`)}`;
   const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiPayString)}`;
 
   const copyUpiToClipboard = () => {
@@ -96,7 +115,7 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
   };
 
   const whatsappMessage = encodeURIComponent(
-    `Hello SJ Tutor AI Team,\n\nI have completed the payment of ₹${currentPlan.price} for the ${currentPlan.name} Plan.\n\n👤 Name: ${userProfile?.displayName || 'Student'}\n📧 Email: ${userProfile?.email || 'N/A'}\n🆔 User ID: ${uid || 'N/A'}\n\nPlease find my payment screenshot attached for manual verification and activation.`
+    `Hello SJ Tutor AI Team,\n\nI have completed the payment of ₹${currentPlan.price}${currentPlan.billingCycle ? ` ${currentPlan.billingCycle}` : ''} for the ${currentPlan.name} Plan.\n\n👤 Name: ${userProfile?.displayName || 'Student'}\n📧 Email: ${userProfile?.email || 'N/A'}\n🆔 User ID: ${uid || 'N/A'}\n\nPlease find my payment screenshot attached for manual verification and activation.`
   );
 
   const whatsappUrl = `https://wa.me/918105423488?text=${whatsappMessage}`;
@@ -192,9 +211,14 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
                   <div className="flex justify-between items-center mb-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-bold text-base flex items-center gap-2 text-slate-900 dark:text-white">
-                        {key === 'ACHIEVER' && <Sparkles className="w-4 h-4 text-purple-500 fill-purple-500" />}
+                        {(key === 'ACHIEVER' || key === 'ACADEMIC_PRO') && <Sparkles className="w-4 h-4 text-indigo-500 fill-indigo-500" />}
                         {plan.name}
                       </h3>
+                      {key === 'ACADEMIC_PRO' && (
+                        <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-indigo-600 text-white shadow-xs">
+                          {userProfile?.planType === 'Academic Pro' ? 'Active • Annual Plan' : 'Best Value • Annual Plan'}
+                        </span>
+                      )}
                       {key === 'ACHIEVER' && (
                         <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-xs">
                           {userProfile?.planType === 'Achiever' ? 'Active • 1 Year Free' : 'Most Featured • Free 1 Yr with Google'}
@@ -203,7 +227,9 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-xl font-black text-slate-900 dark:text-white">
-                        {key === 'ACHIEVER' && userProfile?.isGoogleFreeYear ? 'FREE (1 Yr)' : `₹${plan.price}`}
+                        {key === 'ACHIEVER' && userProfile?.isGoogleFreeYear
+                          ? 'FREE (1 Yr)'
+                          : `₹${plan.price}${plan.billingCycle ? ` ${plan.billingCycle}` : ''}`}
                       </span>
                       {isSelected ? (
                         <div className="bg-primary-600 text-white rounded-full p-1 shadow-xs">
@@ -243,7 +269,7 @@ const PremiumModal: React.FC<PremiumModalProps> = ({ onClose, userProfile, uid }
                     {currentPlan.name} Plan
                   </h4>
                   <span className="text-xs font-semibold text-primary-600 dark:text-primary-400">
-                    Amount: ₹{currentPlan.price}
+                    Amount: ₹{currentPlan.price}{currentPlan.billingCycle ? ` ${currentPlan.billingCycle}` : ''}
                   </span>
                 </div>
               </div>
