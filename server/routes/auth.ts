@@ -161,7 +161,9 @@ loadPersistedData();
     if (!sjTutorAccounts.has("SJTA-ADMIN01")) {
       sjTutorAccounts.set("SJTA-ADMIN01", {
         sjTutorId: "SJTA-ADMIN01",
-        userId: "admin_uid_sjtutor",
+        userId: "23gUe7wQtXMg8VBGmxjsdVbBThm2",
+        uid: "23gUe7wQtXMg8VBGmxjsdVbBThm2",
+        registrationNumber: "SJ-SA-25112011",
         displayName: "SJ Tutor Admin",
         firstName: "SJ",
         lastName: "Admin",
@@ -177,16 +179,75 @@ loadPersistedData();
         createdAt: Date.now() - 172800000,
         updatedAt: Date.now(),
       });
+    } else {
+      const existingAdmin = sjTutorAccounts.get("SJTA-ADMIN01")!;
+      if (existingAdmin.userId === "admin_uid_sjtutor") {
+        existingAdmin.userId = "23gUe7wQtXMg8VBGmxjsdVbBThm2";
+        existingAdmin.uid = "23gUe7wQtXMg8VBGmxjsdVbBThm2";
+        existingAdmin.registrationNumber = existingAdmin.registrationNumber || "SJ-SA-25112011";
+      }
+    }
+
+    if (!sjTutorAccounts.has("SJTA-ACHIEVER01")) {
+      sjTutorAccounts.set("SJTA-ACHIEVER01", {
+        sjTutorId: "SJTA-ACHIEVER01",
+        userId: "o3fhChVTzYexCPOk9gJCgjfRhnw2",
+        uid: "o3fhChVTzYexCPOk9gJCgjfRhnw2",
+        registrationNumber: "SJ-SJ-25112011",
+        displayName: "Sadanand Jyoti",
+        firstName: "Sadanand",
+        lastName: "Jyoti",
+        username: "sadanandj",
+        email: "sadanandj2011@gmail.com",
+        passwordHash: adminPwHash,
+        pinHash: adminPinHash,
+        pinLength: 6,
+        securityQuestion: "What is your favorite subject?",
+        securityAnswerHash: adminAnsHash,
+        twoStepEnabled: false,
+        securitySetupCompleted: true,
+        createdAt: Date.now() - 172800000,
+        updatedAt: Date.now(),
+      });
+    } else {
+      const existingAchiever = sjTutorAccounts.get("SJTA-ACHIEVER01")!;
+      if (existingAchiever.userId === "sadanand_uid_achiever") {
+        existingAchiever.userId = "o3fhChVTzYexCPOk9gJCgjfRhnw2";
+        existingAchiever.uid = "o3fhChVTzYexCPOk9gJCgjfRhnw2";
+        existingAchiever.registrationNumber = existingAchiever.registrationNumber || "SJ-SJ-25112011";
+      }
+    }
+
+    if (!sjTutorAccounts.has("SJTA-ACHIEVER02")) {
+      sjTutorAccounts.set("SJTA-ACHIEVER02", {
+        sjTutorId: "SJTA-ACHIEVER02",
+        userId: "GJHnDTQWOeQzUsrEhJ4c0BhMRxo1",
+        uid: "GJHnDTQWOeQzUsrEhJ4c0BhMRxo1",
+        displayName: "Channabasava Jyoti",
+        firstName: "Channabasava",
+        lastName: "Jyoti",
+        username: "channabasavaj",
+        email: "channabasavajyoti@gmail.com",
+        passwordHash: adminPwHash,
+        pinHash: adminPinHash,
+        pinLength: 6,
+        securityQuestion: "What is your favorite subject?",
+        securityAnswerHash: adminAnsHash,
+        twoStepEnabled: false,
+        securitySetupCompleted: true,
+        createdAt: Date.now() - 172800000,
+        updatedAt: Date.now(),
+      });
     }
 
     linkedIdentitiesStore.set("google_sjtutorai@gmail.com", {
-      userId: "admin_uid_sjtutor",
+      userId: "23gUe7wQtXMg8VBGmxjsdVbBThm2",
       provider: "google",
       providerEmail: "sjtutorai@gmail.com",
       verified: true,
     });
     linkedIdentitiesStore.set("google_sadanandj2011@gmail.com", {
-      userId: "sadanand_uid_achiever",
+      userId: "o3fhChVTzYexCPOk9gJCgjfRhnw2",
       provider: "google",
       providerEmail: "sadanandj2011@gmail.com",
       verified: true,
@@ -198,25 +259,25 @@ loadPersistedData();
       verified: true,
     });
     linkedIdentitiesStore.set("sj_tutor_ai_id_SJTA-ADMIN01", {
-      userId: "admin_uid_sjtutor",
+      userId: "23gUe7wQtXMg8VBGmxjsdVbBThm2",
       provider: "sj_tutor_ai_id",
       providerEmail: "sjtutorai@gmail.com",
       verified: true,
     });
     linkedIdentitiesStore.set("sj_tutor_ai_id_SJTA-ACHIEVER01", {
-      userId: "sadanand_uid_achiever",
+      userId: "o3fhChVTzYexCPOk9gJCgjfRhnw2",
       provider: "sj_tutor_ai_id",
       providerEmail: "sadanandj2011@gmail.com",
       verified: true,
     });
     linkedIdentitiesStore.set("google_channabasavajyoti@gmail.com", {
-      userId: "NL2WojxLh4UNN5tnFiWeJz3EAge2",
+      userId: "GJHnDTQWOeQzUsrEhJ4c0BhMRxo1",
       provider: "google",
       providerEmail: "channabasavajyoti@gmail.com",
       verified: true,
     });
     linkedIdentitiesStore.set("sj_tutor_ai_id_SJTA-ACHIEVER02", {
-      userId: "NL2WojxLh4UNN5tnFiWeJz3EAge2",
+      userId: "GJHnDTQWOeQzUsrEhJ4c0BhMRxo1",
       provider: "sj_tutor_ai_id",
       providerEmail: "channabasavajyoti@gmail.com",
       verified: true,
@@ -1421,42 +1482,74 @@ router.post("/login-with-id-card", async (req, res) => {
  */
 router.post("/recover-account-step1", (req, res) => {
   try {
-    const { emailOrId } = req.body;
-    if (!emailOrId || typeof emailOrId !== "string" || !emailOrId.trim()) {
+    const { emailOrId } = req.body || {};
+    if (!emailOrId || typeof emailOrId !== "string" || !emailOrId.trim() || emailOrId.trim().length > 160) {
       return res.status(400).json({ error: "VALIDATION_ERROR", message: "Please provide your SJ Tutor AI ID or email" });
     }
 
-    const query = emailOrId.trim();
-    let matchedAccount: SjTutorAccount | undefined;
+    const queryStr = emailOrId.trim();
+    const rateKey = `recover_lookup_${queryStr.toLowerCase()}`;
+    const rateStatus = checkRateLimit(rateKey);
+    if (!rateStatus.allowed) {
+      return res.status(429).json({
+        error: "TOO_MANY_ATTEMPTS",
+        message: "Too many recovery attempts. Please wait a few minutes and try again.",
+      });
+    }
 
-    // Search by SJ Tutor AI ID
-    const upperId = query.toUpperCase();
+    let matchedAccount: SjTutorAccount | undefined;
+    const upperId = queryStr.toUpperCase();
+    const prefixedId = upperId.startsWith("SJTA-") ? upperId : `SJTA-${upperId}`;
+    const lowerQuery = queryStr.toLowerCase().replace(/^@/, "");
+
     if (sjTutorAccounts.has(upperId)) {
       matchedAccount = sjTutorAccounts.get(upperId);
+    } else if (sjTutorAccounts.has(prefixedId)) {
+      matchedAccount = sjTutorAccounts.get(prefixedId);
     } else {
-      // Search by email
-      const lowerEmail = query.toLowerCase();
       for (const acc of sjTutorAccounts.values()) {
-        if (acc.email?.toLowerCase() === lowerEmail) {
+        if (
+          acc.email?.toLowerCase() === lowerQuery ||
+          acc.username?.toLowerCase() === lowerQuery ||
+          acc.registrationNumber?.toUpperCase() === upperId
+        ) {
           matchedAccount = acc;
           break;
         }
       }
     }
 
-    if (!matchedAccount) {
-      return res.status(404).json({
-        error: "ACCOUNT_NOT_FOUND",
-        message: "We couldn't find an SJ Tutor AI account with this identifier. Please check and try again.",
+    if (matchedAccount) {
+      const hasSecurityQuestion = Boolean(matchedAccount.securityQuestion && matchedAccount.securityAnswerHash);
+      return res.json({
+        success: true,
+        recoveryMode: hasSecurityQuestion ? "security_question" : "firebase_email",
+        sjTutorId: matchedAccount.sjTutorId,
+        displayName: matchedAccount.displayName,
+        securityQuestion: hasSecurityQuestion ? matchedAccount.securityQuestion : undefined,
+        hasEmail: !!matchedAccount.email,
+        maskedEmail: maskEmail(matchedAccount.email),
+        email: matchedAccount.email,
       });
     }
 
-    res.json({
-      success: true,
-      sjTutorId: matchedAccount.sjTutorId,
-      securityQuestion: matchedAccount.securityQuestion || "What was the name of your first school?",
-      hasEmail: !!matchedAccount.email,
-      maskedEmail: maskEmail(matchedAccount.email),
+    // Fallback: check linkedIdentitiesStore (e.g. Google/Email accounts)
+    for (const identity of linkedIdentitiesStore.values()) {
+      if (identity.providerEmail && identity.providerEmail.toLowerCase() === lowerQuery) {
+        return res.json({
+          success: true,
+          recoveryMode: "firebase_email",
+          provider: identity.provider,
+          hasEmail: true,
+          maskedEmail: maskEmail(identity.providerEmail),
+          email: identity.providerEmail,
+        });
+      }
+    }
+
+    return res.status(404).json({
+      error: "ACCOUNT_NOT_FOUND",
+      message: "We couldn't find an SJ Tutor AI account with this identifier. Please check and try again.",
     });
   } catch (e: any) {
     console.error("Account recovery lookup error:", e);
@@ -1475,9 +1568,18 @@ router.post("/recover-account-step2-verify", async (req, res) => {
       newPassword,
       newPin,
       pinLength = 6,
-    } = req.body;
+    } = req.body || {};
 
-    if (!sjTutorId || !securityAnswer || !newPassword || !newPin) {
+    if (
+      typeof sjTutorId !== "string" ||
+      typeof securityAnswer !== "string" ||
+      typeof newPassword !== "string" ||
+      typeof newPin !== "string" ||
+      !sjTutorId.trim() ||
+      !securityAnswer.trim() ||
+      !newPassword ||
+      !newPin.trim()
+    ) {
       return res.status(400).json({
         error: "VALIDATION_ERROR",
         message: "All fields are required to reset security credentials",
@@ -1485,33 +1587,46 @@ router.post("/recover-account-step2-verify", async (req, res) => {
     }
 
     const normalizedId = sjTutorId.trim().toUpperCase();
+    const rateKey = `recover_verify_${normalizedId}`;
+    const rateStatus = checkRateLimit(rateKey);
+    if (!rateStatus.allowed) {
+      return res.status(429).json({
+        error: "TOO_MANY_ATTEMPTS",
+        message: "Too many incorrect recovery attempts. Please wait 15 minutes and try again.",
+      });
+    }
+
     const account = sjTutorAccounts.get(normalizedId);
     if (!account) {
       return res.status(404).json({ error: "ACCOUNT_NOT_FOUND", message: "Account not found" });
     }
 
-    // Verify security answer (normalized)
-    const normalizedInput = securityAnswer.trim().toLowerCase();
-    let isAnswerCorrect = false;
-    if (account.securityAnswerHash) {
-      isAnswerCorrect = await bcrypt.compare(normalizedInput, account.securityAnswerHash);
-    } else {
-      // Fallback
-      isAnswerCorrect = true;
+    if (!account.securityAnswerHash) {
+      return res.status(400).json({
+        error: "NO_SECURITY_QUESTION",
+        message: "This account uses Google or Email link recovery. Please send a password reset link to your registered email instead.",
+      });
     }
 
+    // Verify security answer (normalized)
+    const normalizedInput = securityAnswer.trim().toLowerCase();
+    const isAnswerCorrect = await bcrypt.compare(normalizedInput, account.securityAnswerHash);
+
     if (!isAnswerCorrect) {
+      recordFailedAttempt(rateKey);
       return res.status(401).json({
         error: "INCORRECT_ANSWER",
         message: "The security answer does not match our records. Please try again.",
       });
     }
 
+    resetFailedAttempts(rateKey);
+
     // Validate new password
-    if (newPassword.length < 8) {
+    if (newPassword.length < 8 || newPassword.length > 128) {
       return res.status(400).json({
         error: "WEAK_PASSWORD",
-        message: "New password must be at least 8 characters long",
+        message: "New password must be between 8 and 128 characters long",
       });
     }
 
@@ -1531,6 +1646,7 @@ router.post("/recover-account-step2-verify", async (req, res) => {
     account.updatedAt = Date.now();
 
     sjTutorAccounts.set(normalizedId, account);
+    persistAccounts();
 
     console.log(`[AUTH] Successfully reset credentials for ${normalizedId}`);
 

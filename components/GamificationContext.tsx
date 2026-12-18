@@ -133,6 +133,7 @@ interface GamificationContextValue {
   isQuizOrExamActive: boolean;
   setQuizOrExamActive: (active: boolean) => void;
   syncStudentIdentity: (identity: StudentIdentitySyncInput) => Promise<void>;
+  clearStudentIdentity: () => void;
   refreshProfile: () => Promise<void>;
   recordLearningEvent: (
     opts: RecordLearningEventOptions
@@ -175,6 +176,7 @@ const GamificationContext = createContext<GamificationContextValue>({
   isQuizOrExamActive: false,
   setQuizOrExamActive: () => {},
   syncStudentIdentity: async () => {},
+  clearStudentIdentity: () => {},
   refreshProfile: async () => {},
   recordLearningEvent: async () => null,
   purchaseCosmetic: async () => ({ success: false, message: 'Not initialized' }),
@@ -432,11 +434,45 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     [config]
   );
 
+  const clearStudentIdentity = useCallback(() => {
+    identityRef.current = null;
+    profileRef.current = null;
+    localProcessedKeysRef.current.clear();
+    setActiveIdentity(null);
+    setProfile(null);
+    setTransactions([]);
+    setIsLoading(false);
+  }, []);
+
   const syncStudentIdentity = useCallback(
-    async (identity: StudentIdentitySyncInput) => {
-      if (!identity?.uid) return;
+    async (rawIdentity: StudentIdentitySyncInput) => {
+      if (!rawIdentity?.uid) return;
+
+      // Never sync a non-owner UID when Firebase Auth is actively signed in as a different non-admin user
+      const fbUser = auth?.currentUser;
+      const isAdminFb = fbUser?.email?.toLowerCase() === 'sjtutorai@gmail.com';
+      const identity: StudentIdentitySyncInput =
+        fbUser?.uid && fbUser.uid !== rawIdentity.uid && !isAdminFb
+          ? {
+              ...rawIdentity,
+              uid: fbUser.uid,
+              displayName: fbUser.displayName || rawIdentity.displayName,
+            }
+          : rawIdentity;
+
+      const isSwitchingAccount = Boolean(
+        identityRef.current?.uid && identityRef.current.uid !== identity.uid
+      );
+
       identityRef.current = identity;
       setActiveIdentity(identity);
+
+      if (isSwitchingAccount) {
+        profileRef.current = null;
+        localProcessedKeysRef.current.clear();
+        setProfile(null);
+        setTransactions([]);
+      }
 
       // Immediately seed from local cache if available so XP/Coins/Level appear instantaneously
       let localCachedSnapshot: Partial<GamificationProfileState> | undefined =
@@ -448,7 +484,13 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           localCachedSnapshot = localCachedSnapshot
             ? buildMergedProfileFromSnapshot(identity, cached, localCachedSnapshot as GamificationProfileState)
             : cached;
-          setProfile((prev) => buildMergedProfileFromSnapshot(identity, cached, prev));
+          setProfile((prev) =>
+            buildMergedProfileFromSnapshot(
+              identity,
+              cached,
+              prev?.uid === identity.uid ? prev : null
+            )
+          );
         }
       } catch {
         // ignore storage parse error
@@ -458,8 +500,14 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       try {
         // Hydrate immediately from Firestore in parallel so fresh/other devices see LVL 3 right away
         const firestoreSnapPromise = readFirestoreGamificationSnapshot(identity.uid).then((snap) => {
-          if (snap) {
-            setProfile((prev) => buildMergedProfileFromSnapshot(identity, snap, prev));
+          if (snap && identityRef.current?.uid === identity.uid) {
+            setProfile((prev) =>
+              buildMergedProfileFromSnapshot(
+                identity,
+                snap,
+                prev?.uid === identity.uid ? prev : null
+              )
+            );
           }
           return snap;
         });
@@ -473,6 +521,10 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           readFirestoreGamificationTransactions(identity.uid, 30),
           readFirestoreRewardRedemptions(identity.uid, 60),
         ]);
+
+        // Discard stale response if user signed out or switched accounts mid-request
+        if (identityRef.current?.uid !== identity.uid) return;
+
         const mergedProfileInput: Partial<GamificationProfileState> = {
           ...res.profile,
           redemptions:
@@ -519,12 +571,14 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (res.achievementsCatalog) setAchievementsCatalog(res.achievementsCatalog);
         if (res.cosmeticsCatalog) setCosmeticsCatalog(res.cosmeticsCatalog);
       } catch (err) {
+        if (identityRef.current?.uid !== identity.uid) return;
         console.warn('[GamificationContext] Server sync failed, hydrating directly from Firestore:', err);
         const [firestoreSnap, firestoreTxs, firestoreRedemptions] = await Promise.all([
           readFirestoreGamificationSnapshot(identity.uid),
           readFirestoreGamificationTransactions(identity.uid, 30),
           readFirestoreRewardRedemptions(identity.uid, 60),
         ]);
+        if (identityRef.current?.uid !== identity.uid) return;
         const mergedSnap = firestoreSnap
           ? {
               ...firestoreSnap,
@@ -581,16 +635,18 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   useEffect(() => {
     if (!activeUid) return;
     const unsubscribe = subscribeToGamificationProfile(activeUid, (remoteSnap) => {
+      if (identityRef.current?.uid !== activeUid) return;
       const currentIdentity = identityRef.current || { uid: activeUid };
       setProfile((prev) => {
-        const merged = buildMergedProfileFromSnapshot(currentIdentity, remoteSnap, prev);
+        const safePrev = prev?.uid === activeUid ? prev : null;
+        const merged = buildMergedProfileFromSnapshot(currentIdentity, remoteSnap, safePrev);
         // Preserve cosmetic coin spend if Firestore has a strictly newer updatedAt with same/higher XP
         if (
           typeof remoteSnap.availableCoins === 'number' &&
           typeof remoteSnap.updatedAt === 'number' &&
-          prev &&
-          remoteSnap.updatedAt > (prev.updatedAt || 0) &&
-          (remoteSnap.ownedCosmetics?.length || 0) > (prev.ownedCosmetics?.length || 0)
+          safePrev &&
+          remoteSnap.updatedAt > (safePrev.updatedAt || 0) &&
+          (remoteSnap.ownedCosmetics?.length || 0) > (safePrev.ownedCosmetics?.length || 0)
         ) {
           merged.availableCoins = Math.max(0, Math.floor(remoteSnap.availableCoins));
         }
@@ -600,29 +656,76 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => unsubscribe();
   }, [activeUid, buildMergedProfileFromSnapshot]);
 
-  // Automatically hydrate on Firebase auth session changes (without clobbering an active app user UID)
+  // Automatically hydrate and cleanly switch/teardown listeners on Firebase Auth & SJ Tutor session changes
   useEffect(() => {
     if (!auth) return;
+
+    const readActiveSjSession = (): StudentIdentitySyncInput | null => {
+      try {
+        const raw = localStorage.getItem('sjtutor_authenticated_user');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        const uid = parsed?.uid || parsed?.sjTutorId;
+        if (!uid) return null;
+        return {
+          uid: String(uid),
+          displayName: parsed.displayName || parsed.name || undefined,
+          grade: parsed.grade || parsed.classGrade || undefined,
+          board: parsed.board || undefined,
+        };
+      } catch {
+        return null;
+      }
+    };
+
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
         const existing = identityRef.current;
-        if (existing?.uid && existing.uid !== firebaseUser.uid) {
-          return;
-        }
+        const isSameUser = existing?.uid === firebaseUser.uid;
         void syncStudentIdentity({
           uid: firebaseUser.uid,
-          displayName: existing?.displayName || firebaseUser.displayName || undefined,
-          grade: existing?.grade,
-          board: existing?.board,
+          displayName: (isSameUser ? existing?.displayName : undefined) || firebaseUser.displayName || undefined,
+          grade: isSameUser ? existing?.grade : undefined,
+          board: isSameUser ? existing?.board : undefined,
         });
-      } else if (!identityRef.current?.uid) {
-        setActiveIdentity(null);
-        setProfile(null);
-        setTransactions([]);
+      } else {
+        const sjSession = readActiveSjSession();
+        if (sjSession?.uid) {
+          if (identityRef.current?.uid !== sjSession.uid) {
+            void syncStudentIdentity(sjSession);
+          }
+        } else {
+          clearStudentIdentity();
+        }
       }
     });
-    return () => unsubscribe();
-  }, [syncStudentIdentity]);
+
+    const handleAuthChanged = () => {
+      if (auth.currentUser) {
+        if (identityRef.current?.uid !== auth.currentUser.uid) {
+          void syncStudentIdentity({
+            uid: auth.currentUser.uid,
+            displayName: auth.currentUser.displayName || undefined,
+          });
+        }
+        return;
+      }
+      const sjSession = readActiveSjSession();
+      if (sjSession?.uid) {
+        if (identityRef.current?.uid !== sjSession.uid) {
+          void syncStudentIdentity(sjSession);
+        }
+      } else {
+        clearStudentIdentity();
+      }
+    };
+
+    window.addEventListener('sjtutor_auth_changed', handleAuthChanged);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('sjtutor_auth_changed', handleAuthChanged);
+    };
+  }, [syncStudentIdentity, clearStudentIdentity]);
 
   const recordLearningEvent = useCallback(
     async (opts: RecordLearningEventOptions): Promise<ClientLearningEventResponse | null> => {
@@ -1099,6 +1202,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       isQuizOrExamActive,
       setQuizOrExamActive,
       syncStudentIdentity,
+      clearStudentIdentity,
       refreshProfile,
       recordLearningEvent,
       purchaseCosmetic,
@@ -1122,6 +1226,7 @@ export const GamificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       isLoading,
       isQuizOrExamActive,
       syncStudentIdentity,
+      clearStudentIdentity,
       refreshProfile,
       recordLearningEvent,
       purchaseCosmetic,

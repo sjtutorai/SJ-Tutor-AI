@@ -359,8 +359,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
       
       {isOnboarding && !profile.isRegisteredInFirestore && (
         <div className="text-center mb-10">
-          <h1 className="text-3xl font-bold text-slate-800 mb-2">Welcome to SJ Tutor AI!</h1>
-          <p className="text-slate-500 max-w-lg mx-auto">Let&apos;s build your academic profile to personalize your AI tutor and study materials.</p>
+          <h1 className="text-3xl font-bold text-slate-800 dark:text-white mb-2">Welcome to SJ Tutor AI!</h1>
+          <p className="text-slate-500 dark:text-slate-400 max-w-lg mx-auto">Let&apos;s build your academic profile to personalize your AI tutor and study materials.</p>
         </div>
       )}
 
@@ -466,8 +466,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                   <Crown className="w-4 h-4 fill-current" />
                 </div>
               )}
-              <div className={`w-32 h-32 rounded-full shadow-md bg-white flex items-center justify-center overflow-hidden relative ${
-                storeFrameClass ? `p-1 bg-gradient-to-tr ${storeFrameClass}` : 'border-4 border-primary-50'
+              <div className={`w-32 h-32 rounded-full shadow-md bg-white dark:bg-slate-800 flex items-center justify-center overflow-hidden relative ${
+                storeFrameClass ? `p-1 bg-gradient-to-tr ${storeFrameClass}` : 'border-4 border-primary-50 dark:border-slate-700'
               }`}>
                 {equippedRewards.avatar ? (
                   <EquippedAvatarCrest
@@ -506,8 +506,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                       className={`${completionPercentage === 100 ? 'text-emerald-500' : 'text-primary-500'} transition-all duration-1000 ease-out`}
                     />
                   </svg>
-                  <div className="absolute bottom-1 bg-white/90 backdrop-blur-sm px-2 py-0.5 rounded-full border border-slate-100 shadow-sm">
-                    <span className={`text-[10px] font-bold ${completionPercentage === 100 ? 'text-emerald-600' : 'text-primary-600'}`}>
+                  <div className="absolute bottom-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm px-2 py-0.5 rounded-full border border-slate-100 dark:border-slate-700 shadow-sm">
+                    <span className={`text-[10px] font-bold ${completionPercentage === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary-600 dark:text-primary-400'}`}>
                       {completionPercentage}%
                     </span>
                   </div>
@@ -580,14 +580,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
 
-            <div className="w-full border-t border-slate-100 pt-4 mb-4">
+            <div className="w-full border-t border-slate-100 dark:border-slate-800 pt-4 mb-4">
                <div className="flex justify-between text-sm mb-2">
-                 <span className="text-slate-500">Status</span>
-                 <span className="font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded text-xs">Active</span>
+                 <span className="text-slate-500 dark:text-slate-400">Status</span>
+                 <span className="font-semibold text-emerald-600 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded text-xs">Active</span>
                </div>
                <div className="flex justify-between text-sm mb-2">
-                 <span className="text-slate-500">Plan</span>
-                 <span className="font-semibold px-2 py-0.5 rounded text-xs text-primary-600 bg-primary-50">
+                 <span className="text-slate-500 dark:text-slate-400">Plan</span>
+                 <span className="font-semibold px-2 py-0.5 rounded text-xs text-primary-600 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/50">
                     {formData.isGoogleFreeYear && formData.planType === 'Achiever'
                       ? `Achiever Plan (1 Yr Free • ${calculateTrialInfo(formData).days}d left)`
                       : formData.planType && formData.planType !== 'Free'
@@ -598,16 +598,16 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                  </span>
                </div>
                <div className="flex justify-between text-sm items-center mb-2">
-                 <span className="text-slate-500">Daily Streak</span>
+                 <span className="text-slate-500 dark:text-slate-400">Daily Streak</span>
                  <StreakBadgePill streakCount={formData.streak ?? 0} size="sm" showLabel={true} />
                </div>
                <div className="flex justify-between text-sm items-center mb-2">
-                 <span className="text-slate-500">XP &amp; Coins</span>
+                 <span className="text-slate-500 dark:text-slate-400">XP &amp; Coins</span>
                  <div className="flex items-center gap-1.5 font-mono tabular-nums text-xs font-bold">
                    <span className="text-indigo-600 dark:text-indigo-400">
                      {(gamificationProfile?.totalXP || 0).toLocaleString()} XP
                    </span>
-                   <span className="text-slate-300">•</span>
+                   <span className="text-slate-300 dark:text-slate-600">•</span>
                    <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
                      <Coins className="w-3 h-3" />
                      {(gamificationProfile?.availableCoins || 0).toLocaleString()}
@@ -615,13 +615,13 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                  </div>
                </div>
                <div className="flex justify-between text-sm mb-2">
-                 <span className="text-slate-500">Profile Edits</span>
+                 <span className="text-slate-500 dark:text-slate-400">Profile Edits</span>
                  <span className={`font-semibold px-2 py-0.5 rounded text-xs flex items-center gap-1 ${
                    isPremium 
-                     ? 'text-amber-700 bg-amber-50 border border-amber-200' 
+                     ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60' 
                      : cooldownInfo.canUpdate 
-                     ? 'text-emerald-700 bg-emerald-50' 
-                     : 'text-slate-600 bg-slate-100'
+                     ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50' 
+                     : 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800'
                  }`}>
                    {isPremium ? (
                      <><Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" /> Unlimited</>
@@ -683,16 +683,16 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="w-full space-y-2">
                   <button 
                     onClick={() => setShowCooldownModal(true)}
-                    className="w-full py-2.5 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-xl font-semibold transition-all flex items-center justify-center gap-2 shadow-xs"
+                    className="w-full py-2.5 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 rounded-xl font-semibold transition-all flex items-center justify-center gap-2 shadow-xs"
                     title="Profile updates on Free tier have a cooldown period"
                   >
-                    <Lock className="w-4 h-4 text-amber-600" />
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                     Edit in {cooldownInfo.remainingDays} Day{cooldownInfo.remainingDays > 1 ? 's' : ''}
                   </button>
                   {onOpenUpgrade && (
                     <button
                       onClick={onOpenUpgrade}
-                      className="w-full py-1 text-[11px] font-bold text-amber-700 hover:text-amber-900 flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-200 flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Crown className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
                       Upgrade to Edit Anytime
@@ -704,7 +704,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="w-full grid grid-cols-2 gap-3">
                  <button 
                   onClick={handleCancel}
-                  className="py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-medium hover:bg-white transition-colors"
+                  className="py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
                 >
                   Cancel
                 </button>
@@ -838,34 +838,34 @@ const ProfileView: React.FC<ProfileViewProps> = ({
             <>
           
           {/* Section 1: Personal Details */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
-             <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-50">
-               <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center">
-                 <User className="w-5 h-5 text-blue-600" />
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 sm:p-8">
+             <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800">
+               <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center">
+                 <User className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                </div>
                <div>
-                  <h3 className="text-lg font-bold text-slate-800">Personal Details</h3>
+                  <h3 className="text-lg font-bold text-slate-800 dark:text-white">Personal Details</h3>
                   <p className="text-sm text-slate-400">Your basic information</p>
                </div>
              </div>
              
              <div className="grid md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Full Name</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Full Name</label>
                   <input
                     type="text"
                     disabled={!isEditing}
                     value={formData.displayName}
                     onChange={(e) => handleInputChange('displayName', e.target.value)}
-                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                    className="w-full px-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                     placeholder="e.g. John Doe"
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-2">
                     <span>Date of Birth</span>
                     {formData.dobIsDemoData && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                         DEMO DATA
                       </span>
                     )}
@@ -877,12 +877,12 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                        disabled={!isEditing}
                        value={formData.dob || ''}
                        onChange={(e) => handleInputChange('dob', e.target.value)}
-                       className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                       className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                      />
                   </div>
                 </div>
                 <div className="space-y-2 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">State</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">State</label>
                   <div className="relative">
                      <Layers className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
                      <input
@@ -891,7 +891,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                       disabled={!isEditing}
                       value={formData.state || ''}
                       onChange={(e) => handleInputChange('state', e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                      className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                       placeholder="Select or type your State"
                     />
                     <datalist id="states-list">
@@ -900,7 +900,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                 </div>
                 <div className="space-y-2 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">District</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">District</label>
                   <div className="relative">
                      <Briefcase className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
                      <input
@@ -909,7 +909,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                       disabled={!isEditing}
                       value={formData.district || ''}
                       onChange={(e) => handleInputChange('district', e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                      className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                       placeholder={formData.state ? "Select or type your District" : "Select State first"}
                     />
                     <datalist id="districts-list">
@@ -922,13 +922,13 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                 </div>
                 <div className="space-y-2 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">About Me (Bio)</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">About Me (Bio)</label>
                   <input
                     type="text"
                     disabled={!isEditing}
                     value={formData.bio}
                     onChange={(e) => handleInputChange('bio', e.target.value)}
-                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                    className="w-full px-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                     placeholder="e.g. Aspiring Physicist"
                   />
                 </div>
@@ -936,22 +936,22 @@ const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Section 2: Account & Academic */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
-             <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-50">
-               <div className="w-10 h-10 rounded-full bg-purple-50 flex items-center justify-center">
-                 <Briefcase className="w-5 h-5 text-purple-600" />
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 sm:p-8">
+             <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800">
+               <div className="w-10 h-10 rounded-full bg-purple-50 dark:bg-purple-950/50 flex items-center justify-center">
+                 <Briefcase className="w-5 h-5 text-purple-600 dark:text-purple-400" />
                </div>
                <div>
-                  <h3 className="text-lg font-bold text-slate-800">Academic & Contact</h3>
+                  <h3 className="text-lg font-bold text-slate-800 dark:text-white">Academic & Contact</h3>
                   <p className="text-sm text-slate-400">School and communication info</p>
                </div>
              </div>
 
              <div className="grid md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex justify-between items-center">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex justify-between items-center">
                     School Selection
-                    <span className="text-[10px] text-primary-500 lowercase font-normal">Search by name ↓</span>
+                    <span className="text-[10px] text-primary-500 dark:text-primary-400 lowercase font-normal">Search by name ↓</span>
                   </label>
                   <div className="relative">
                      <School className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
@@ -961,7 +961,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                       disabled={!isEditing}
                       value={formData.institution}
                       onChange={(e) => handleInputChange('institution', e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                      className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                       placeholder="Type School name... (If not present, type yours)"
                     />
                     <datalist id="school-list">
@@ -978,14 +978,14 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Class / Grade</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Class / Grade</label>
                   <div className="relative">
                      <GraduationCap className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
                      <input
                       type="text"
                       disabled={true}
                       value={formData.grade || ''}
-                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 shadow-sm rounded-xl outline-none transition-all opacity-80 text-slate-900 cursor-not-allowed"
+                      className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 shadow-sm rounded-xl outline-none transition-all opacity-80 text-slate-900 dark:text-white cursor-not-allowed"
                       placeholder="e.g. 10th Grade"
                     />
                   </div>
@@ -997,7 +997,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Board</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Academic Board</label>
                   <div className="relative">
                      <BookOpen className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
                      <input
@@ -1006,7 +1006,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                       disabled={!isEditing}
                       value={formData.board || ''}
                       onChange={(e) => handleInputChange('board', e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900"
+                      className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white"
                       placeholder="e.g. CBSE / ICSE / State Board"
                     />
                     <datalist id="board-list">
@@ -1016,10 +1016,10 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 <div className="space-y-2 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex flex-wrap items-center gap-2">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex flex-wrap items-center gap-2">
                     <span>Phone Number</span>
                     {formData.phoneIsUnverifiedPlaceholder && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                         Unverified Test Placeholder • No OTP/SMS
                       </span>
                     )}
@@ -1038,8 +1038,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                         disabled={!isEditing}
                         value={formData.phoneNumber}
                         onChange={(e) => handleInputChange('phoneNumber', e.target.value)}
-                        className={`w-full pl-10 pr-4 py-3 bg-white border rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white text-slate-900 ${
-                          formData.phoneNumber && !phoneInfo.isValid ? 'border-red-300 focus:ring-red-200' : 'border-slate-200'
+                        className={`w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 text-slate-900 dark:text-white ${
+                          formData.phoneNumber && !phoneInfo.isValid ? 'border-red-300 dark:border-red-700 focus:ring-red-200' : 'border-slate-200 dark:border-slate-700'
                         }`}
                         placeholder="e.g. +91 9876543210"
                       />
@@ -1052,8 +1052,8 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                   {formData.phoneNumber && (
                     <div className="flex items-center justify-between mt-1 px-1">
                       {phoneInfo.country ? (
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          <span className="font-medium text-slate-700">{phoneInfo.country.name}</span>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="font-medium text-slate-700 dark:text-slate-200">{phoneInfo.country.name}</span>
                           <span>•</span>
                           <span>{phoneInfo.country.callingCode}</span>
                           <span>•</span>
@@ -1073,21 +1073,21 @@ const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Section 3: Learning Preferences */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
-             <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 sm:p-8">
+             <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-100 dark:border-slate-800">
                <div className="flex items-center gap-3">
-                 <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center">
-                   <Layers className="w-5 h-5 text-amber-600" />
+                 <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-950/50 flex items-center justify-center">
+                   <Layers className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                  </div>
                  <div>
-                    <h3 className="text-lg font-bold text-slate-800">Learning Preferences</h3>
+                    <h3 className="text-lg font-bold text-slate-800 dark:text-white">Learning Preferences</h3>
                     <p className="text-sm text-slate-400">Customize your AI experience</p>
                  </div>
                </div>
                
                {/* Learning Preference Completion Badge */}
                <div className={`flex flex-col items-end gap-1 ${isOnboarding ? 'hidden' : ''}`}>
-                 <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${formData.learningGoal ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
+                 <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${formData.learningGoal ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-800/60' : 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-300 border border-amber-100 dark:border-amber-800/60'}`}>
                     {formData.learningGoal ? 'Preference Complete' : 'Preference Incomplete'}
                  </span>
                  {!formData.learningGoal && (
@@ -1100,25 +1100,25 @@ const ProfileView: React.FC<ProfileViewProps> = ({
 
              <div className="space-y-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Main Learning Goal</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Main Learning Goal</label>
                   <textarea
                     disabled={!isEditing}
                     value={formData.learningGoal || ''}
                     onChange={(e) => handleInputChange('learningGoal', e.target.value)}
-                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white resize-none min-h-[80px] text-slate-900"
+                    className="w-full px-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 resize-none min-h-[80px] text-slate-900 dark:text-white"
                     placeholder="e.g. Prepare for finals and improve my understanding of Quantum Physics."
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Preferred Learning Style</label>
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Preferred Learning Style</label>
                   <div className="relative">
                      <BookOpen className="absolute left-3 top-3.5 w-4 h-4 text-slate-400" />
                      <select
                         disabled={!isEditing}
                         value={formData.learningStyle || 'Visual'}
                         onChange={(e) => handleInputChange('learningStyle', e.target.value)}
-                        className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white appearance-none text-slate-900"
+                        className="w-full pl-10 pr-4 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-70 disabled:bg-white dark:disabled:bg-slate-800/70 appearance-none text-slate-900 dark:text-white"
                       >
                         <option value="Visual">Visual (Images, Diagrams)</option>
                         <option value="Auditory">Auditory (Listening, Discussing)</option>
@@ -1169,16 +1169,16 @@ const ProfileView: React.FC<ProfileViewProps> = ({
       {/* Cooldown Information & Upsell Modal */}
       {showCooldownModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl relative animate-in zoom-in-95 space-y-5 text-center border border-slate-200">
-            <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-500 shadow-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl relative animate-in zoom-in-95 space-y-5 text-center border border-slate-200 dark:border-slate-700">
+            <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center mx-auto text-amber-500 shadow-sm">
               <Lock className="w-8 h-8" />
             </div>
             <div className="space-y-2">
-              <h3 className="text-xl font-extrabold text-slate-900">Profile Update Cooldown</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Free tier accounts can update profile details once every <span className="font-bold text-slate-900">{cooldownInfo.cooldownDays} days</span> {cooldownInfo.isLowCompletion ? '(reduced to 3 days since profile is ≤30% complete)' : '(standard 7 days)'}.
+              <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">Profile Update Cooldown</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Free tier accounts can update profile details once every <span className="font-bold text-slate-900 dark:text-white">{cooldownInfo.cooldownDays} days</span> {cooldownInfo.isLowCompletion ? '(reduced to 3 days since profile is ≤30% complete)' : '(standard 7 days)'}.
               </p>
-              <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-xl text-xs text-amber-900 font-medium">
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 rounded-xl text-xs text-amber-900 dark:text-amber-200 font-medium">
                 Next update unlocks on <span className="font-bold">{cooldownInfo.nextAvailableDate?.toLocaleDateString()}</span> (in ~{cooldownInfo.remainingDays} day{cooldownInfo.remainingDays > 1 ? 's' : ''}).
               </div>
             </div>
@@ -1197,7 +1197,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               )}
               <button
                 onClick={() => setShowCooldownModal(false)}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-xs transition-colors"
+                className="w-full py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-semibold text-xs transition-colors"
               >
                 Close
               </button>

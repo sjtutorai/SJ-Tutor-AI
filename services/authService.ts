@@ -331,18 +331,27 @@ export async function handleSocialAuth(
           // ignore storage quota
         }
 
-        // Persist to Firestore before returning (with 4.5s ceiling so login never stalls)
+        // Persist to Firestore reliably (explicit retry on transient failure so Find Friends always discovers the user)
+        const userWritePayload = {
+          ...autoGoogleProfile,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        };
+        const writeUserDocReliably = async () => {
+          try {
+            await setDoc(userDocRef, userWritePayload, { merge: true });
+          } catch (firstErr) {
+            console.warn("[AUTH] Google auto-provision user doc write failed, retrying:", firstErr);
+            await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+            await setDoc(userDocRef, userWritePayload, { merge: true }).catch((secondErr) => {
+              console.error("[AUTH] Google auto-provision user doc retry failed:", secondErr);
+            });
+          }
+        };
+
         const persistGoogleProvision = Promise.allSettled([
-          setDoc(
-            userDocRef,
-            {
-              ...autoGoogleProfile,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-              lastLoginAt: serverTimestamp(),
-            },
-            { merge: true }
-          ),
+          writeUserDocReliably(),
           setDoc(
             doc(db, "sj_tutor_ids", generatedId),
             {
@@ -367,15 +376,14 @@ export async function handleSocialAuth(
             },
             { merge: true }
           ),
-        ]).catch((autoErr) => {
-          console.warn("Google auto-provision notice:", autoErr);
-        });
+        ]);
 
         await Promise.race([
           persistGoogleProvision,
-          new Promise<void>((resolve) => setTimeout(resolve, 4500)),
+          new Promise<void>((resolve) => setTimeout(resolve, 5000)),
         ]);
 
+        _socialAuthInProgress = false;
         try {
           window.dispatchEvent(new Event("sjtutor_user_logged_in"));
           window.dispatchEvent(new Event("sjtutor_auth_changed"));
@@ -477,24 +485,35 @@ export async function handleSocialAuth(
       // ignore storage quota
     }
 
-    // Ensure uid, sjTutorId, email, and Google offer fields are synced to Firestore
+    // Ensure uid, sjTutorId, email, and Google offer fields are synced to Firestore reliably
+    const returningPayload = {
+      ...upgradedFields,
+      uid: currentUser.uid,
+      sjTutorId: ensuredSjTutorId,
+      registrationNumber: mergedUser.registrationNumber,
+      name: mergedUser.displayName,
+      displayName: mergedUser.displayName,
+      email: mergedUser.email,
+      photoURL: mergedUser.photoURL,
+      hasCompletedOnboarding: true,
+      isRegisteredInFirestore: true,
+      lastLoginAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const writeReturningUserDoc = async () => {
+      try {
+        await setDoc(userDocRef, returningPayload, { merge: true });
+      } catch (firstErr) {
+        console.warn("[AUTH] Returning social user doc sync failed, retrying:", firstErr);
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        await setDoc(userDocRef, returningPayload, { merge: true }).catch((secondErr) => {
+          console.error("[AUTH] Returning social user doc retry failed:", secondErr);
+        });
+      }
+    };
+
     const syncReturningSocial = Promise.allSettled([
-      setDoc(
-        userDocRef,
-        {
-          ...upgradedFields,
-          uid: currentUser.uid,
-          sjTutorId: ensuredSjTutorId,
-          registrationNumber: mergedUser.registrationNumber,
-          name: mergedUser.displayName,
-          displayName: mergedUser.displayName,
-          email: mergedUser.email,
-          photoURL: mergedUser.photoURL,
-          lastLoginAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      ),
+      writeReturningUserDoc(),
       setDoc(
         doc(db, "sj_tutor_ids", ensuredSjTutorId.toUpperCase()),
         {
@@ -506,13 +525,25 @@ export async function handleSocialAuth(
         },
         { merge: true }
       ),
-    ]).catch(() => {});
+      setDoc(
+        doc(db, "linked_identities", identityKey),
+        {
+          provider: providerType,
+          uid: currentUser.uid,
+          email: mergedUser.email,
+          sjTutorId: ensuredSjTutorId,
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      ),
+    ]);
 
     await Promise.race([
       syncReturningSocial,
-      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+      new Promise<void>((resolve) => setTimeout(resolve, 4500)),
     ]);
 
+    _socialAuthInProgress = false;
     try {
       window.dispatchEvent(new Event("sjtutor_user_logged_in"));
       window.dispatchEvent(new Event("sjtutor_auth_changed"));
@@ -1849,7 +1880,15 @@ export async function verifySjTutorIdStep2Pin(
       if (data.user?.uid) {
         const userDoc = await getDoc(doc(db, "users", data.user.uid));
         if (userDoc.exists()) {
-          fullProfile = { ...userDoc.data(), ...data.user };
+          fullProfile = { ...userDoc.data(), ...data.user, uid: userDoc.id };
+        } else if (data.user?.email) {
+          const byEmailSnap = await getDocs(
+            query(collection(db, "users"), where("email", "==", String(data.user.email).trim().toLowerCase()))
+          );
+          if (!byEmailSnap.empty) {
+            const canonicalDoc = byEmailSnap.docs[0];
+            fullProfile = { ...canonicalDoc.data(), ...data.user, uid: canonicalDoc.id };
+          }
         }
       }
     } catch (e) {
@@ -1874,32 +1913,185 @@ export async function verifySjTutorIdStep2Pin(
   }
 }
 
+function maskEmailSafe(email?: string): string {
+  if (!email || !email.includes("@")) return "";
+  const [userPart, domainPart] = email.split("@");
+  if (!userPart || !domainPart) return "";
+  if (userPart.length <= 2) return `${userPart[0] || "*"}***@${domainPart}`;
+  return `${userPart.slice(0, 2)}***${userPart.slice(-1)}@${domainPart}`;
+}
+
+async function findFirestoreAccountForRecovery(rawIdentifier: string): Promise<{
+  uid: string;
+  displayName?: string;
+  email?: string;
+  sjTutorId?: string;
+  registrationNumber?: string;
+  provider?: string;
+} | null> {
+  const input = rawIdentifier.trim();
+  if (!input) return null;
+
+  const lowerInput = input.toLowerCase();
+  const upperInput = input.toUpperCase();
+  const prefixedSjId = upperInput.startsWith("SJTA-") ? upperInput : `SJTA-${upperInput}`;
+  const cleanUsername = lowerInput.replace(/^@/, "");
+
+  try {
+    // 1. Direct lookup in sj_tutor_ids by doc ID
+    if (!input.includes("@")) {
+      for (const candidateId of Array.from(new Set([upperInput, prefixedSjId]))) {
+        const sjSnap = await getDoc(doc(db, "sj_tutor_ids", candidateId));
+        if (sjSnap.exists()) {
+          const d = sjSnap.data() || {};
+          return {
+            uid: String(d.userId || d.uid || candidateId),
+            displayName: d.displayName || d.name,
+            email: d.email ? String(d.email).trim().toLowerCase() : undefined,
+            sjTutorId: String(d.sjTutorId || sjSnap.id),
+            provider: "sj_tutor_ai_id",
+          };
+        }
+      }
+    }
+
+    // 2. Targeted Firestore queries on users collection
+    const usersCol = collection(db, "users");
+    const queriesToTry = input.includes("@")
+      ? [
+          query(usersCol, where("email", "==", lowerInput)),
+          ...(input !== lowerInput ? [query(usersCol, where("email", "==", input))] : []),
+        ]
+      : [
+          query(usersCol, where("registrationNumber", "==", upperInput)),
+          query(usersCol, where("sjTutorId", "==", upperInput)),
+          query(usersCol, where("sjTutorId", "==", prefixedSjId)),
+          query(usersCol, where("username", "==", cleanUsername)),
+        ];
+
+    for (const qRef of queriesToTry) {
+      const snap = await getDocs(qRef);
+      if (!snap.empty) {
+        const docSnap = snap.docs[0];
+        const d = docSnap.data() || {};
+        return {
+          uid: docSnap.id,
+          displayName: d.displayName || d.name,
+          email: d.email ? String(d.email).trim().toLowerCase() : undefined,
+          sjTutorId: d.sjTutorId || undefined,
+          registrationNumber: d.registrationNumber || undefined,
+          provider: d.provider || d.providerId || (d.email ? "google" : undefined),
+        };
+      }
+    }
+
+    // 3. Check sj_tutor_ids by email if email was provided
+    if (input.includes("@")) {
+      const sjByEmail = await getDocs(query(collection(db, "sj_tutor_ids"), where("email", "==", lowerInput)));
+      if (!sjByEmail.empty) {
+        const docSnap = sjByEmail.docs[0];
+        const d = docSnap.data() || {};
+        return {
+          uid: String(d.userId || d.uid || docSnap.id),
+          displayName: d.displayName || d.name,
+          email: d.email ? String(d.email).trim().toLowerCase() : lowerInput,
+          sjTutorId: String(d.sjTutorId || docSnap.id),
+          provider: "sj_tutor_ai_id",
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("Firestore recovery lookup notice:", err);
+  }
+
+  return null;
+}
+
 /**
- * Recover Account - Step 1 (Lookup Question & Masked Email)
+ * Recover Account - Step 1 (Lookup Account across Backend Registry & Firestore)
  */
 export async function recoverAccountStep1(emailOrId: string): Promise<{
   success: boolean;
+  recoveryMode?: "security_question" | "firebase_email";
+  canResetWithSecurityQuestion?: boolean;
   sjTutorId?: string;
+  registrationNumber?: string;
+  displayName?: string;
+  provider?: string;
   securityQuestion?: string;
   hasEmail?: boolean;
+  email?: string;
   maskedEmail?: string;
   message?: string;
 }> {
-  try {
-    const response = await fetch("/api/auth/recover-account-step1", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ emailOrId }),
-    });
-    const data = await safeParseAuthJson(response);
-    if (!response.ok) {
-      return { success: false, message: data.message || "No account found matching this identifier." };
-    }
-    return { ...data, success: true };
-  } catch (err) {
-    console.error(err);
-    return { success: false, message: "Network connection error. Please try again." };
+  const cleaned = (emailOrId || "").trim();
+  if (!cleaned) {
+    return { success: false, message: "Please provide your SJ Tutor AI ID or registered email address." };
   }
+
+  // Run backend check & Firestore check in parallel so every registered user is found reliably
+  const [serverResult, firestoreMatch] = await Promise.all([
+    (async () => {
+      try {
+        const response = await fetch("/api/auth/recover-account-step1", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emailOrId: cleaned }),
+        });
+        const data = await safeParseAuthJson(response);
+        if (response.ok && data?.success) {
+          return data;
+        }
+        return null;
+      } catch (err) {
+        console.warn("Server recovery lookup unavailable, falling back to Firestore:", err);
+        return null;
+      }
+    })(),
+    findFirestoreAccountForRecovery(cleaned),
+  ]);
+
+  if (serverResult || firestoreMatch) {
+    const resolvedEmail = (
+      firestoreMatch?.email ||
+      serverResult?.email ||
+      (cleaned.includes("@") ? cleaned.toLowerCase() : "")
+    ).trim();
+    const hasSecurityQuestion = Boolean(serverResult?.securityQuestion && serverResult?.sjTutorId);
+    const provider =
+      firestoreMatch?.provider ||
+      serverResult?.provider ||
+      (resolvedEmail.endsWith("@gmail.com") ? "google" : "email");
+    const recoveryMode: "security_question" | "firebase_email" =
+      firestoreMatch && !cleaned.toUpperCase().startsWith("SJTA-") && !serverResult?.securityQuestion
+        ? "firebase_email"
+        : hasSecurityQuestion && cleaned.toUpperCase().startsWith("SJTA-")
+        ? "security_question"
+        : firestoreMatch
+        ? "firebase_email"
+        : hasSecurityQuestion
+        ? "security_question"
+        : "firebase_email";
+
+    return {
+      success: true,
+      recoveryMode,
+      canResetWithSecurityQuestion: hasSecurityQuestion,
+      sjTutorId: serverResult?.sjTutorId || firestoreMatch?.sjTutorId,
+      registrationNumber: firestoreMatch?.registrationNumber,
+      displayName: firestoreMatch?.displayName || serverResult?.displayName,
+      provider,
+      securityQuestion: serverResult?.securityQuestion,
+      hasEmail: Boolean(resolvedEmail),
+      email: resolvedEmail || undefined,
+      maskedEmail: serverResult?.maskedEmail || maskEmailSafe(resolvedEmail),
+    };
+  }
+
+  return {
+    success: false,
+    message: "We couldn't find an SJ Tutor AI account with this identifier. Please check and try again.",
+  };
 }
 
 /**
@@ -1934,19 +2126,27 @@ export async function recoverAccountStep2Verify(params: {
  */
 export async function sendPasswordReset(emailOrId: string): Promise<{ success: boolean; message: string }> {
   const input = emailOrId.trim();
+  let targetEmail = input.includes("@") ? input.toLowerCase() : "";
 
-  if (input.includes("@")) {
+  if (!targetEmail && input) {
+    const fsAccount = await findFirestoreAccountForRecovery(input);
+    if (fsAccount?.email) {
+      targetEmail = fsAccount.email;
+    }
+  }
+
+  if (targetEmail) {
     try {
-      await sendPasswordResetEmail(auth, input);
+      await sendPasswordResetEmail(auth, targetEmail);
       return {
         success: true,
-        message: "Password reset link has been dispatched to your email address.",
+        message: `A password reset link has been sent to ${maskEmailSafe(targetEmail)}. Please check your inbox and spam folder.`,
       };
     } catch (error: any) {
       console.warn("Firebase password reset error:", error);
       return {
         success: true,
-        message: "If an account matches this email, instructions have been sent.",
+        message: "If an account matches this email, password reset instructions have been sent.",
       };
     }
   }

@@ -55,6 +55,7 @@ type LoginView =
   | 'SJTUTOR_ID'
   | 'PIN_VERIFY'
   | 'RECOVER_LOOKUP'
+  | 'RECOVER_ACCOUNT_OPTIONS'
   | 'RECOVER_ANSWER'
   | 'RECOVER_SUCCESS';
 
@@ -214,6 +215,16 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
   const [recoverIdentifier, setRecoverIdentifier] = useState('');
   const [recoverQuestion, setRecoverQuestion] = useState('');
   const [recoverSjTutorId, setRecoverSjTutorId] = useState('');
+  const [recoverAccountInfo, setRecoverAccountInfo] = useState<{
+    displayName?: string;
+    email?: string;
+    maskedEmail?: string;
+    sjTutorId?: string;
+    registrationNumber?: string;
+    provider?: string;
+    canResetWithSecurityQuestion?: boolean;
+    securityQuestion?: string;
+  } | null>(null);
   const [recoverAnswer, setRecoverAnswer] = useState('');
   const [recoverNewPassword, setRecoverNewPassword] = useState('');
   const [recoverNewPin, setRecoverNewPin] = useState('');
@@ -448,7 +459,22 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
       }
       setRecoverSjTutorId(res.sjTutorId || recoverIdentifier);
       setRecoverQuestion(res.securityQuestion || 'What was the name of your first school?');
-      setActiveView('RECOVER_ANSWER');
+      setRecoverAccountInfo({
+        displayName: res.displayName,
+        email: res.email,
+        maskedEmail: res.maskedEmail,
+        sjTutorId: res.sjTutorId,
+        registrationNumber: res.registrationNumber,
+        provider: res.provider,
+        canResetWithSecurityQuestion: res.canResetWithSecurityQuestion,
+        securityQuestion: res.securityQuestion,
+      });
+
+      if (res.recoveryMode === 'security_question' && res.canResetWithSecurityQuestion) {
+        setActiveView('RECOVER_ANSWER');
+      } else {
+        setActiveView('RECOVER_ACCOUNT_OPTIONS');
+      }
     } catch (err: any) {
       console.error(err);
       setErrorAlert('Error connecting to recovery service.');
@@ -1539,6 +1565,115 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({ onSuccess, onSwitchToSignU
               </div>
             )}
           </form>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════
+          VIEW: ACCOUNT RECOVERY - VERIFIED ACCOUNT OPTIONS
+         ══════════════════════════════════════════════════════════ */}
+      {activeView === 'RECOVER_ACCOUNT_OPTIONS' && recoverAccountInfo && (
+        <div>
+          <button
+            onClick={() => {
+              setErrorAlert(null);
+              setActiveView('RECOVER_LOOKUP');
+            }}
+            className="flex items-center gap-1 text-xs text-slate-400 hover:text-white mb-4 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back</span>
+          </button>
+
+          <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 mb-5">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-extrabold text-white leading-tight">
+                  Account Found!
+                </h2>
+                <p className="text-xs text-emerald-200/90 mt-1 break-words">
+                  <span className="font-bold text-white">
+                    {recoverAccountInfo.displayName || 'SJ Tutor AI Student'}
+                  </span>
+                  {recoverAccountInfo.maskedEmail ? ` (${recoverAccountInfo.maskedEmail})` : ''}
+                </p>
+                {(recoverAccountInfo.registrationNumber || recoverAccountInfo.sjTutorId) && (
+                  <p className="text-[11px] text-blue-300 font-mono mt-1">
+                    ID: {recoverAccountInfo.registrationNumber || recoverAccountInfo.sjTutorId}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-300 mb-3 text-center">
+            Choose how you would like to sign back in or recover access:
+          </p>
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => handleSocialLogin('google')}
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-white text-slate-800 rounded-xl font-semibold hover:bg-slate-100 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+            >
+              <GoogleIcon className="w-5 h-5" />
+              <span>Sign In Instantly with Google</span>
+            </button>
+
+            {recoverAccountInfo.email && (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setLoading(true);
+                    setErrorAlert(null);
+                    try {
+                      const res = await sendPasswordReset(recoverAccountInfo.email || recoverIdentifier);
+                      setRecoverSuccessMsg(res.message);
+                      setActiveView('RECOVER_SUCCESS');
+                    } catch {
+                      setErrorAlert('Could not send password reset email. Please try again.');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  disabled={loading}
+                  className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/25 disabled:opacity-50 cursor-pointer"
+                >
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                  <span>Send Password Reset Link to Email</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSendPasswordlessLink(recoverAccountInfo.email!)}
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-100 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-cyan-400" />
+                  <span>Email Me an Instant Sign-In Link</span>
+                </button>
+              </>
+            )}
+
+            {recoverAccountInfo.canResetWithSecurityQuestion && recoverAccountInfo.sjTutorId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorAlert(null);
+                  setActiveView('RECOVER_ANSWER');
+                }}
+                disabled={loading}
+                className="w-full py-2.5 px-4 bg-transparent hover:bg-white/[0.06] border border-white/10 text-blue-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Reset SJ Tutor ID Password &amp; PIN via Security Question</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

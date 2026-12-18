@@ -227,8 +227,31 @@ export async function detectUserRegistration(rawIdentifier: string): Promise<Acc
       }
     }
 
-    // Check Firestore users collection by username or SJ Tutor ID
+    // Check Firestore users collection by registrationNumber, sjTutorId, or username
     if (!isEmail) {
+      const upperCode = identifier.toUpperCase();
+      const prefixedSjId = upperCode.startsWith('SJTA-') ? upperCode : `SJTA-${upperCode}`;
+      for (const [field, val] of [
+        ['registrationNumber', upperCode],
+        ['sjTutorId', upperCode],
+        ['sjTutorId', prefixedSjId],
+      ] as const) {
+        const idSnap = await getDocs(query(collection(db, "users"), where(field, "==", val), limit(1)));
+        if (!idSnap.empty) {
+          const userDoc = idSnap.docs[0].data();
+          return {
+            isRegistered: true,
+            identifier,
+            identifierType: 'sj_tutor_id',
+            matchedName: userDoc.displayName || userDoc.firstName,
+            matchedEmail: userDoc.email,
+            matchedSjTutorId: userDoc.sjTutorId || userDoc.registrationNumber,
+            recommendation: 'login',
+            message: `Account found! We detected "${identifier}" is registered to ${userDoc.displayName || 'a student'}. Please Log In to continue.`,
+          };
+        }
+      }
+
       const normalizedQuery = identifier.toLowerCase().replace(/^@/, '');
       const userByNameQuery = query(collection(db, "users"), where("username", "==", normalizedQuery), limit(1));
       const nameSnap = await getDocs(userByNameQuery);

@@ -22,6 +22,7 @@ export const ROUTE_PATH_MAP: Record<AppMode, string> = {
   [AppMode.TUTOR]: "/tutor",
   [AppMode.NOTES]: "/notes",
   [AppMode.GROUPS]: "/groups",
+  [AppMode.FRIENDS]: "/friends",
   [AppMode.ID_CARD]: "/id-card",
   [AppMode.TIMER]: "/timer",
   [AppMode.PROFILE]: "/profile",
@@ -45,6 +46,7 @@ export const ROUTE_TITLES: Record<AppMode, string> = {
   [AppMode.TUTOR]: "24/7 AI Personal Tutor Sessions - SJ Tutor AI",
   [AppMode.NOTES]: "Smart Notes & Study Schedule - SJ Tutor AI",
   [AppMode.GROUPS]: "Collaborative Study Groups - SJ Tutor AI",
+  [AppMode.FRIENDS]: "Friends & Direct Chat - SJ Tutor AI",
   [AppMode.ID_CARD]: "Official Student Identity Card - SJ Tutor AI",
   [AppMode.TIMER]: "Focused Study Timer & Stopwatch - SJ Tutor AI",
   [AppMode.PROFILE]: "Scholar Profile & Academic Details - SJ Tutor AI",
@@ -140,6 +142,8 @@ export const parseCurrentRoute = (pathname = window.location.pathname): RouteSta
     mode = AppMode.NOTES;
   } else if (cleanPath === "/groups" || cleanPath === "/study-groups") {
     mode = AppMode.GROUPS;
+  } else if (cleanPath === "/friends" || cleanPath === "/friend-chat" || cleanPath === "/direct-chat" || cleanPath === "/messages") {
+    mode = AppMode.FRIENDS;
   } else if (cleanPath === "/id-card" || cleanPath === "/student-id" || cleanPath === "/id") {
     mode = AppMode.ID_CARD;
   } else if (cleanPath === "/timer" || cleanPath === "/study-timer" || cleanPath === "/pomodoro") {

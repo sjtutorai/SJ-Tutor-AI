@@ -169,22 +169,108 @@ export const createUserProfile = async (user: User, initialData?: Partial<any>) 
     ...initialData,
   };
 
+  const cleanedNewProfile = Object.fromEntries(
+    Object.entries({
+      ...newProfile,
+      email: (newProfile.email || user.email || "").trim().toLowerCase(),
+      isRegisteredInFirestore: true,
+    }).filter(([, v]) => v !== undefined)
+  );
+
   try {
-    localStorage.setItem(`profile_${user.uid}`, JSON.stringify(newProfile));
+    localStorage.setItem(`profile_${user.uid}`, JSON.stringify(cleanedNewProfile));
   } catch (err) {
     console.debug("Local profile cache write notice:", err);
   }
 
   try {
-    await setDoc(userRef, newProfile, { merge: true });
-    return newProfile;
+    await setDoc(userRef, cleanedNewProfile, { merge: true });
+    return cleanedNewProfile;
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
       console.warn("Creating user profile deferred to offline cache:", (error as Error)?.message || error);
-      return newProfile;
+      return cleanedNewProfile;
     }
-    console.warn("Error creating user profile in Firestore:", error);
-    return newProfile;
+    console.warn("Error creating user profile in Firestore, retrying once:", error);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await setDoc(userRef, cleanedNewProfile, { merge: true });
+    } catch (retryErr) {
+      console.error("Retry creating user profile in Firestore failed:", retryErr);
+    }
+    return cleanedNewProfile;
+  }
+};
+
+/**
+ * Guarantees that an authenticated user has a discoverable directory document in
+ * Firestore `users/{uid}` (and `sj_tutor_ids/{sjTutorId}` if assigned) so Find Friends,
+ * Study Groups, and cross-device profile sync always find the student.
+ */
+export const ensureUserDirectoryDoc = async (
+  uid: string,
+  profileData: Partial<any>
+): Promise<boolean> => {
+  if (!uid || uid === "guest") return false;
+  const normalizedEmail = String(profileData.email || "").trim().toLowerCase();
+  const displayName = String(
+    profileData.displayName ||
+      profileData.name ||
+      (normalizedEmail ? normalizedEmail.split("@")[0] : "Student")
+  ).trim();
+  const sjTutorId = String(profileData.sjTutorId || profileData.registrationNumber || "").trim();
+
+  const payload = Object.fromEntries(
+    Object.entries({
+      uid,
+      displayName,
+      name: displayName,
+      email: normalizedEmail,
+      photoURL: profileData.photoURL || "",
+      ...(sjTutorId ? { sjTutorId, registrationNumber: profileData.registrationNumber || sjTutorId } : {}),
+      ...(profileData.grade ? { grade: profileData.grade } : {}),
+      ...(profileData.board ? { board: profileData.board } : {}),
+      ...(profileData.institution ? { institution: profileData.institution } : {}),
+      ...(profileData.planType ? { planType: profileData.planType } : {}),
+      ...(typeof profileData.credits === "number" ? { credits: profileData.credits } : {}),
+      ...(profileData.isGoogleFreeYear ? { isGoogleFreeYear: true } : {}),
+      hasCompletedOnboarding: true,
+      isRegisteredInFirestore: true,
+      lastLoginAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).filter(([, v]) => v !== undefined)
+  );
+
+  const writeOnce = async () => {
+    await setDoc(doc(db, "users", uid), payload, { merge: true });
+    if (sjTutorId && !sjTutorId.includes("/")) {
+      await setDoc(
+        doc(db, "sj_tutor_ids", sjTutorId.toUpperCase()),
+        {
+          sjTutorId: sjTutorId.toUpperCase(),
+          userId: uid,
+          displayName,
+          email: normalizedEmail,
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    }
+  };
+
+  try {
+    await writeOnce();
+    return true;
+  } catch (err) {
+    console.warn(`[userService] ensureUserDirectoryDoc initial write failed for ${uid}, retrying:`, err);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await writeOnce();
+      return true;
+    } catch (retryErr) {
+      console.error(`[userService] ensureUserDirectoryDoc retry failed for ${uid}:`, retryErr);
+      return false;
+    }
   }
 };
 
@@ -424,11 +510,11 @@ export const getCurrentUserProfile = async (user: User) => {
 
         return fullProfile;
       } else {
-        // Create new profile
+        // Create new profile in Firestore immediately so user is discoverable in Find Friends & Groups
         const newProfile = await createUserProfile(user);
         const res = {
           ...newProfile,
-          isRegisteredInFirestore: Boolean(googleOffer),
+          isRegisteredInFirestore: true,
         };
         try {
           localStorage.setItem(`profile_${user.uid}`, JSON.stringify(res));

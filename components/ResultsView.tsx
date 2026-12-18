@@ -709,30 +709,30 @@ const ResultsView: React.FC<ResultsViewProps> = ({
                     whileHover={{ y: -2, scale: 1.03 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={() => handleShare('whatsapp')} 
-                    className="flex items-center gap-2 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-full transition shadow-xs border border-emerald-100/60" 
+                    className="flex items-center gap-2 px-4 py-2 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-full transition shadow-xs border border-emerald-100/60 dark:border-emerald-800/50" 
                     title="Share via WhatsApp"
                   >
-                      <MessageCircle className="w-4 h-4 text-emerald-500" />
+                      <MessageCircle className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                       <span className="text-xs font-bold">WhatsApp</span>
                   </motion.button>
                   <motion.button 
                     whileHover={{ y: -2, scale: 1.03 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={() => handleShare('facebook')} 
-                    className="flex items-center gap-2 px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-full transition shadow-xs border border-blue-100/60" 
+                    className="flex items-center gap-2 px-4 py-2 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 rounded-full transition shadow-xs border border-blue-100/60 dark:border-blue-800/50" 
                     title="Share via Facebook"
                   >
-                      <Share2 className="w-4 h-4 text-blue-500" />
+                      <Share2 className="w-4 h-4 text-blue-500 dark:text-blue-400" />
                       <span className="text-xs font-bold">Facebook</span>
                   </motion.button>
                   <motion.button 
                     whileHover={{ y: -2, scale: 1.03 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={() => handleShare('gmail')} 
-                    className="flex items-center gap-2 px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-full transition shadow-xs border border-rose-100/60" 
+                    className="flex items-center gap-2 px-4 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 rounded-full transition shadow-xs border border-rose-100/60 dark:border-rose-800/50" 
                     title="Email via Gmail"
                   >
-                      <Mail className="w-4 h-4 text-rose-500" />
+                      <Mail className="w-4 h-4 text-rose-500 dark:text-rose-400" />
                       <span className="text-xs font-bold">Gmail</span>
                   </motion.button>
                   <motion.button 

@@ -1515,17 +1515,25 @@ export const searchUsersInFirestore = async (searchTerm: string, currentUid: str
     const userMap = new Map<string, any>();
     const term = searchTerm.trim().toLowerCase();
 
-    snapshot.forEach((docSnap) => {
-      const uData = docSnap.data() || {};
-      const uid = docSnap.id;
+    const upsertUserRecord = (uid: string, uData: any) => {
       if (!uid || uid === currentUid) return;
-
-      const displayName = uData.displayName || uData.name || (uData.email ? String(uData.email).split("@")[0] : "Student");
-      const email = String(uData.email || "").trim();
+      const displayName =
+        uData.displayName || uData.name || (uData.email ? String(uData.email).split("@")[0] : "Student");
+      const email = String(uData.email || "").trim().toLowerCase();
       const sjTutorId = String(uData.sjTutorId || "").trim();
       const registrationNumber = String(uData.registrationNumber || sjTutorId || "").trim();
       const username = String(uData.username || "").trim();
       const institution = String(uData.institution || "").trim();
+
+      const existing = userMap.get(uid);
+      if (existing) {
+        if (!existing.email && email) existing.email = email;
+        if (!existing.sjTutorId && sjTutorId) existing.sjTutorId = sjTutorId;
+        if (!existing.registrationNumber && registrationNumber) existing.registrationNumber = registrationNumber;
+        if ((!existing.displayName || existing.displayName === "Student") && displayName) existing.displayName = displayName;
+        if (!existing.photoURL && uData.photoURL) existing.photoURL = uData.photoURL;
+        return;
+      }
 
       userMap.set(uid, {
         uid,
@@ -1538,7 +1546,25 @@ export const searchUsersInFirestore = async (searchTerm: string, currentUid: str
         institution,
         grade: uData.grade || uData.classGrade || "",
       });
+    };
+
+    snapshot.forEach((docSnap) => {
+      upsertUserRecord(docSnap.id, docSnap.data() || {});
     });
+
+    // If user typed a specific email, run direct targeted queries (lowercase & raw) for immediate visibility
+    if (term && term.includes("@")) {
+      const rawEmail = searchTerm.trim();
+      const emailVariants = rawEmail !== term ? [term, rawEmail] : [term];
+      for (const candidateEmail of emailVariants) {
+        try {
+          const emailSnap = await getDocs(query(colRef, where("email", "==", candidateEmail), limit(5)));
+          emailSnap.forEach((docSnap) => upsertUserRecord(docSnap.id, docSnap.data() || {}));
+        } catch {
+          // ignore optional targeted fallback
+        }
+      }
+    }
 
     // Also merge any accounts listed in sj_tutor_ids that might be missing from users collection
     try {
@@ -1547,38 +1573,67 @@ export const searchUsersInFirestore = async (searchTerm: string, currentUid: str
         const sData = docSnap.data() || {};
         const uid = String(sData.userId || sData.uid || "").trim();
         if (!uid || uid === currentUid) return;
-        const existing = userMap.get(uid);
-        if (existing) {
-          if (!existing.sjTutorId && (sData.sjTutorId || docSnap.id)) {
-            existing.sjTutorId = sData.sjTutorId || docSnap.id;
-          }
-          if (!existing.registrationNumber && (sData.sjTutorId || docSnap.id)) {
-            existing.registrationNumber = sData.sjTutorId || docSnap.id;
-          }
-          if (!existing.email && sData.email) {
-            existing.email = String(sData.email).trim();
-          }
-        } else {
-          const sjId = String(sData.sjTutorId || docSnap.id).trim();
-          userMap.set(uid, {
-            uid,
-            displayName: sData.displayName || (sData.email ? String(sData.email).split("@")[0] : "Student"),
-            email: String(sData.email || "").trim(),
-            photoURL: sData.photoURL || "",
-            sjTutorId: sjId,
-            registrationNumber: sjId,
-            username: "",
-            institution: "",
-            grade: "",
-          });
-        }
+        const sjId = String(sData.sjTutorId || docSnap.id).trim();
+        upsertUserRecord(uid, {
+          ...sData,
+          sjTutorId: sjId,
+          registrationNumber: sData.registrationNumber || sjId,
+        });
       });
     } catch {
       // ignore optional fallback
     }
 
-    const results: any[] = [];
+    // Also merge any accounts listed in linked_identities as a final discovery fallback
+    try {
+      const linkedSnap = await getDocs(collection(db, "linked_identities"));
+      linkedSnap.forEach((docSnap) => {
+        const lData = docSnap.data() || {};
+        const uid = String(lData.uid || lData.userId || "").trim();
+        if (!uid || uid === currentUid) return;
+        upsertUserRecord(uid, {
+          ...lData,
+          sjTutorId: lData.sjTutorId || "",
+          registrationNumber: lData.sjTutorId || "",
+        });
+      });
+    } catch {
+      // ignore optional fallback
+    }
+
+    // Deduplicate entries sharing the same email: prefer canonical Firebase UID (non-sjta_ prefix)
+    const byEmail = new Map<string, any>();
+    const dedupedList: any[] = [];
     userMap.forEach((u) => {
+      if (!u.email) {
+        dedupedList.push(u);
+        return;
+      }
+      const prev = byEmail.get(u.email);
+      if (!prev) {
+        byEmail.set(u.email, u);
+        return;
+      }
+      const prevIsLegacy = prev.uid.startsWith("sjta_") || prev.uid.startsWith("sadanand_uid");
+      const currIsLegacy = u.uid.startsWith("sjta_") || u.uid.startsWith("sadanand_uid");
+      if (prevIsLegacy && !currIsLegacy) {
+        byEmail.set(u.email, {
+          ...u,
+          sjTutorId: u.sjTutorId || prev.sjTutorId,
+          registrationNumber: u.registrationNumber || prev.registrationNumber,
+        });
+      } else {
+        byEmail.set(u.email, {
+          ...prev,
+          sjTutorId: prev.sjTutorId || u.sjTutorId,
+          registrationNumber: prev.registrationNumber || u.registrationNumber,
+        });
+      }
+    });
+    byEmail.forEach((u) => dedupedList.push(u));
+
+    const results: any[] = [];
+    dedupedList.forEach((u) => {
       const isMatch =
         !term ||
         u.displayName.toLowerCase().includes(term) ||

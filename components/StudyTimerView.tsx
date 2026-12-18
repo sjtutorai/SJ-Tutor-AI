@@ -870,7 +870,7 @@ const StudyTimerView: React.FC<StudyTimerViewProps> = ({ userProfile, userId, us
                 <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
                   <Smartphone className="w-4 h-4" /> Apps to block
                 </h3>
-                <span className="text-xs font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded-md">
+                <span className="text-xs font-bold text-primary-600 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/60 px-2 py-1 rounded-md">
                   {selectedApps.length} selected
                 </span>
               </div>

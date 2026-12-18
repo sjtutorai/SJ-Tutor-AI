@@ -816,7 +816,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({ onNavigateToGroup
                           </button>
                           <button
                             onClick={() => handleCancelScheduled(sched.id)}
-                            className="p-1 text-rose-500 hover:text-rose-700 border border-slate-200/50 hover:bg-rose-50/20 rounded-lg"
+                            className="p-1 text-rose-500 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 border border-slate-200/50 dark:border-slate-700 hover:bg-rose-50/20 dark:hover:bg-rose-950/40 rounded-lg"
                             title="Cancel Broadcaster"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -889,7 +889,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({ onNavigateToGroup
                             {(log.status === 'failed' || log.status === 'partially_failed') && (
                               <button
                                 onClick={() => handleRetryFailed(log)}
-                                className="ml-auto px-2 py-1 bg-rose-50 hover:bg-rose-100 border border-rose-200/50 text-rose-600 text-[10px] font-black rounded-lg flex items-center gap-1 transition-all active:scale-95"
+                                className="ml-auto px-2 py-1 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 border border-rose-200/50 dark:border-rose-800/50 text-rose-600 dark:text-rose-300 text-[10px] font-black rounded-lg flex items-center gap-1 transition-all active:scale-95"
                                 title="Resend to targets"
                               >
                                 <RefreshCw className="w-3 h-3" />

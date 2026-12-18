@@ -300,14 +300,63 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
     });
   }, [directoryUsers, searchQuery]);
 
-  // Search Users Form Submit Handler (forces a fresh Firestore fetch)
+  // Auto-run a debounced live Firestore lookup when searching by email or SJ Tutor ID with 0 local matches
+  const lastLiveQueryRef = useRef<string>("");
+  useEffect(() => {
+    if (!activeUserUid || activeTab !== "add_friend") return;
+    const trimmed = searchQuery.trim().toLowerCase();
+    const looksLikeEmailOrId =
+      (trimmed.includes("@") && trimmed.includes(".")) ||
+      trimmed.startsWith("sj-") ||
+      trimmed.startsWith("sjta-");
+    if (!looksLikeEmailOrId || searchResults.length > 0 || lastLiveQueryRef.current === trimmed) {
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      lastLiveQueryRef.current = trimmed;
+      setIsSearching(true);
+      try {
+        const liveMatches = await searchUsersInFirestore(trimmed, activeUserUid);
+        if (liveMatches.length > 0) {
+          setDirectoryUsers((prev) => {
+            const merged = new Map<string, any>();
+            prev.forEach((u) => { if (u?.uid) merged.set(u.uid, u); });
+            liveMatches.forEach((u) => { if (u?.uid) merged.set(u.uid, u); });
+            return Array.from(merged.values());
+          });
+        }
+      } catch (err) {
+        console.warn("Live email/ID friend lookup notice:", err);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [activeUserUid, activeTab, searchQuery, searchResults.length]);
+
+  // Search Users Form Submit Handler (forces a fresh Firestore fetch with active query)
   const handleSearchUsers = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeUserUid) {
       onOpenAuthModal();
       return;
     }
-    await loadDirectoryUsers(true);
+    setIsSearching(true);
+    try {
+      const [allUsers, targetedUsers] = await Promise.all([
+        searchUsersInFirestore("", activeUserUid),
+        searchQuery.trim() ? searchUsersInFirestore(searchQuery.trim(), activeUserUid) : Promise.resolve([]),
+      ]);
+      const merged = new Map<string, any>();
+      allUsers.forEach((u) => { if (u?.uid) merged.set(u.uid, u); });
+      targetedUsers.forEach((u) => { if (u?.uid) merged.set(u.uid, u); });
+      setDirectoryUsers(Array.from(merged.values()));
+      hasLoadedDirectoryRef.current = true;
+    } catch (err) {
+      console.error("Error searching students directory:", err);
+    } finally {
+      setIsSearching(false);
+    }
   };
 
   // Send Friend Request (with optimistic UI update & rollback on error)
@@ -331,8 +380,8 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           uid: activeUserUid,
           displayName: userProfile.displayName || "Student",
           photoURL: userProfile.photoURL || "",
-          email: "",
-          registrationNumber: userProfile.registrationNumber || "",
+          email: (userProfile.email || user?.email || "").trim().toLowerCase(),
+          registrationNumber: userProfile.registrationNumber || (userProfile as any).sjTutorId || "",
           institution: userProfile.institution || "",
           grade: userProfile.grade || "",
         },
@@ -696,12 +745,12 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
   );
 
   const activeDirectChats = directChats.filter((chat) => {
-    const friendUid = chat.participants.find((p) => p !== user?.uid) || "";
+    const friendUid = chat.participants.find((p) => p !== activeUserUid) || "";
     return acceptedFriendUids.has(friendUid);
   });
 
   const activeChat = directChats.find((c) => c.id === activeChatId);
-  const activeFriendUid = activeChat?.participants.find((p) => p !== user?.uid);
+  const activeFriendUid = activeChat?.participants.find((p) => p !== activeUserUid);
   const activeFriendDetails = activeChat && activeFriendUid ? activeChat.participantDetails?.[activeFriendUid] : null;
   const isFriendConnected = activeFriendUid ? acceptedFriendUids.has(activeFriendUid) : false;
 
@@ -821,6 +870,26 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
                 <span className="text-xs text-slate-500">{activeDirectChats.length} Conversations</span>
               </div>
 
+              {pendingRequests.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setActiveChatId(null); setActiveTab("requests"); }}
+                  className="mx-3 mt-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-between gap-2 text-left hover:bg-amber-500/20 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-amber-500 text-slate-950 text-xs font-extrabold flex items-center justify-center shrink-0">
+                      {pendingRequests.length}
+                    </span>
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300 truncate">
+                      New friend request{pendingRequests.length > 1 ? "s" : ""} waiting!
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                    Review →
+                  </span>
+                </button>
+              )}
+
               <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 custom-scrollbar scroll-smooth overscroll-contain">
                 {activeDirectChats.length === 0 ? (
                   <div className="text-center py-12 px-4">
@@ -924,10 +993,39 @@ export const DirectChatView: React.FC<DirectChatViewProps> = ({
           {/* TAB 2: Connected Friends List */}
           {activeTab === "friends" && (
             <div className="flex-1 min-h-0 flex flex-col">
-              <div className="p-4 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Connected Friends</h3>
-                <span className="text-xs text-slate-500">{acceptedFriends.length} Total</span>
+              <div className="p-4 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Connected Friends ({acceptedFriends.length})</h3>
+                <button
+                  type="button"
+                  onClick={() => loadDirectoryUsers(true)}
+                  disabled={isSearching}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Refresh friends list"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSearching ? "animate-spin" : ""}`} />
+                  <span>Sync</span>
+                </button>
               </div>
+
+              {pendingRequests.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setActiveChatId(null); setActiveTab("requests"); }}
+                  className="mx-3 mt-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-between gap-2 text-left hover:bg-amber-500/20 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-amber-500 text-slate-950 text-xs font-extrabold flex items-center justify-center shrink-0">
+                      {pendingRequests.length}
+                    </span>
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300 truncate">
+                      Pending incoming request{pendingRequests.length > 1 ? "s" : ""}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                    Open →
+                  </span>
+                </button>
+              )}
 
               <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 custom-scrollbar scroll-smooth overscroll-contain">
                 {acceptedFriends.length === 0 ? (

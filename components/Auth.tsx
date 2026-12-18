@@ -6,7 +6,7 @@ import { AccountDetectorWidget } from './auth/AccountDetectorWidget';
 import { BigScreenSignUpPage } from './auth/BigScreenSignUpPage';
 import { CinematicLoginStage } from './auth/CinematicLoginStage';
 import Logo from './Logo';
-import { getDeviceRegisteredUser, saveDeviceRegisteredUser } from '../utils/registrationDetection';
+import { getDeviceRegisteredUser, saveDeviceRegisteredUser, clearDeviceRegisteredUser } from '../utils/registrationDetection';
 import type { UserProfile } from '../types';
 
 const INTRO_SEEN_KEY = 'sjtutor_cinematic_intro_seen';
@@ -26,7 +26,7 @@ const Auth: React.FC<AuthProps> = ({
   initialMode,
   prefilledIdentifier: propPrefilledIdentifier = '',
 }) => {
-  const deviceUser = getDeviceRegisteredUser();
+  const [deviceUser, setDeviceUser] = useState(() => getDeviceRegisteredUser());
   const defaultMode: 'signin' | 'signup' = initialMode
     ? initialMode
     : (deviceUser.hasRegistered ? 'signin' : 'signup');
@@ -149,15 +149,28 @@ const Auth: React.FC<AuthProps> = ({
                   </strong>
                 </span>
               </div>
-              {authMode !== 'signin' && (
+              <div className="flex items-center gap-2 shrink-0">
+                {authMode !== 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => setAuthMode('signin')}
+                    className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 hover:underline cursor-pointer"
+                  >
+                    Log In
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setAuthMode('signin')}
-                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 hover:underline shrink-0 cursor-pointer"
+                  onClick={() => {
+                    clearDeviceRegisteredUser();
+                    setDeviceUser({ hasRegistered: false });
+                  }}
+                  className="text-[11px] font-medium text-slate-400 hover:text-white hover:underline cursor-pointer"
+                  title="Switch to another account on this device"
                 >
-                  Switch to Log In
+                  Not you?
                 </button>
-              )}
+              </div>
             </div>
           ) : (
             <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-400/25 flex items-center justify-between gap-2 text-xs">

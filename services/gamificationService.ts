@@ -391,6 +391,10 @@ export function subscribeToGamificationProfile(
           }
         },
         (error) => {
+          // Ignore teardown permission race when Firebase Auth has just switched to another account
+          if (!canSyncWithFirestore(uid)) {
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.GET, `gamification/${uid}`);
           } catch {

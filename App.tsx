@@ -31,6 +31,7 @@ import DashboardTransition from "./components/DashboardTransition";
 import StudentDashboardCharts from "./components/StudentDashboardCharts";
 import NotesView from "./components/NotesView";
 import GroupsView from "./components/GroupsView";
+import { DirectChatView } from "./components/DirectChatView";
 import GroupInviteView from "./components/GroupInviteView";
 import { CallModal } from "./components/CallModal";
 import { subscribeToIncomingCalls, declineDirectCall } from "./services/webrtcService";
@@ -85,6 +86,7 @@ import {
   saveNotesToFirestore,
   createFirestoreHistoryId,
   getHistoryItemByIdFromFirestore,
+  subscribeToUserFriendships,
 } from "./utils/firebaseUtils";
 import { PublicTutorChatView } from "./components/PublicTutorChatView";
 import Logo from "./components/Logo";
@@ -98,6 +100,7 @@ import {
   getCurrentUserProfile,
   getMembershipByEmail,
   resolveGoogleOneYearPremiumPlan,
+  ensureUserDirectoryDoc,
 } from "./utils/userService";
 import {
   isSocialAuthInProgress,
@@ -144,6 +147,7 @@ import {
   Coins,
   Zap,
   Blocks,
+  UserPlus,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -161,6 +165,7 @@ const THEME_COLORS: Record<string, Record<string, string>> = {
     700: "#1E40AF",
     800: "#1E3A8A",
     900: "#172554",
+    950: "#0B1633",
   },
   Gold: {
     50: "#FFFAF0",
@@ -173,6 +178,7 @@ const THEME_COLORS: Record<string, Record<string, string>> = {
     700: "#975A16",
     800: "#744210",
     900: "#742A2A",
+    950: "#3B1608",
   },
   Blue: {
     50: "#eff6ff",
@@ -185,6 +191,7 @@ const THEME_COLORS: Record<string, Record<string, string>> = {
     700: "#1d4ed8",
     800: "#1e40af",
     900: "#1e3a8a",
+    950: "#172554",
   },
   Emerald: {
     50: "#ecfdf5",
@@ -197,6 +204,7 @@ const THEME_COLORS: Record<string, Record<string, string>> = {
     700: "#047857",
     800: "#065f46",
     900: "#064e3b",
+    950: "#022c22",
   },
   Violet: {
     50: "#f5f3ff",
@@ -209,6 +217,7 @@ const THEME_COLORS: Record<string, Record<string, string>> = {
     700: "#6d28d9",
     800: "#5b21b6",
     900: "#4c1d95",
+    950: "#2e1065",
   },
   Rose: {
     50: "#fff1f2",
@@ -221,6 +230,7 @@ const THEME_COLORS: Record<string, Record<string, string>> = {
     700: "#be123c",
     800: "#9f1239",
     900: "#881337",
+    950: "#4c0519",
   },
 };
 
@@ -237,6 +247,7 @@ const App: React.FC = () => {
     profile: gamificationProfile,
     levelInfo: gamificationLevelInfo,
     syncStudentIdentity,
+    clearStudentIdentity,
     isQuizOrExamActive,
   } = useGamification();
   const [pendingStreakRewardMilestone, setPendingStreakRewardMilestone] = useState<number | null>(null);
@@ -470,6 +481,22 @@ const App: React.FC = () => {
   } | null>(null);
 
   const [quizNotFoundError, setQuizNotFoundError] = useState(false);
+  const [incomingFriendRequestsCount, setIncomingFriendRequestsCount] = useState(0);
+
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) {
+      setIncomingFriendRequestsCount(0);
+      return;
+    }
+    const unsub = subscribeToUserFriendships(uid, (friendships) => {
+      const pendingCount = (friendships || []).filter(
+        (f) => f.status === "pending" && f.requestedBy && f.requestedBy !== uid
+      ).length;
+      setIncomingFriendRequestsCount(pendingCount);
+    });
+    return () => unsub();
+  }, [user?.uid]);
 
   const [mode, setMode] = useState<AppMode>(() => {
     try {
@@ -706,9 +733,14 @@ const App: React.FC = () => {
   }, []);
 
   // Keep centralized Gamification Engine synchronized with the active student's class, board & identity
+  const syncedDirectoryUidsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     void gamificationSettingsTick;
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      clearStudentIdentity();
+      return;
+    }
     const savedSettingsGrade = (SettingsService.getSettings().learning.grade || "").trim();
     const profileSettingsGrade = (userProfile.userSettings?.learning?.grade || "").trim();
     const profileGrade = (userProfile.grade || "").trim();
@@ -742,6 +774,59 @@ const App: React.FC = () => {
     formData.board,
     gamificationSettingsTick,
     syncStudentIdentity,
+    clearStudentIdentity,
+  ]);
+
+  // Guarantee every authenticated user has a discoverable users/{uid} directory doc in Firestore
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid || uid === "guest") return;
+    const email = String(user?.email || userProfile.email || auth.currentUser?.email || "").trim().toLowerCase();
+    const displayName = String(
+      userProfile.displayName || userProfile.name || user?.displayName || auth.currentUser?.displayName || ""
+    ).trim();
+    const sjTutorId = String(userProfile.sjTutorId || userProfile.registrationNumber || "").trim();
+    const syncKey = `${uid}|${email}|${displayName}|${sjTutorId}`;
+    if (syncedDirectoryUidsRef.current.has(syncKey)) return;
+    if (!email && !displayName && !sjTutorId) return;
+
+    syncedDirectoryUidsRef.current.add(syncKey);
+    void ensureUserDirectoryDoc(uid, {
+      uid,
+      email,
+      displayName: displayName || (email ? email.split("@")[0] : "Student"),
+      photoURL: userProfile.photoURL || user?.photoURL || auth.currentUser?.photoURL || "",
+      sjTutorId,
+      registrationNumber: userProfile.registrationNumber || sjTutorId,
+      grade: userProfile.grade || formData.gradeClass || undefined,
+      board: userProfile.board || formData.board || undefined,
+      institution: userProfile.institution || undefined,
+      planType: userProfile.planType || undefined,
+      credits: typeof userProfile.credits === "number" ? userProfile.credits : undefined,
+      isGoogleFreeYear: (userProfile as any).isGoogleFreeYear || undefined,
+    }).then((ok) => {
+      if (!ok) {
+        syncedDirectoryUidsRef.current.delete(syncKey);
+      }
+    });
+  }, [
+    user?.uid,
+    user?.email,
+    user?.displayName,
+    user?.photoURL,
+    userProfile.email,
+    userProfile.displayName,
+    userProfile.name,
+    userProfile.photoURL,
+    userProfile.sjTutorId,
+    userProfile.registrationNumber,
+    userProfile.grade,
+    userProfile.board,
+    userProfile.institution,
+    userProfile.planType,
+    userProfile.credits,
+    formData.gradeClass,
+    formData.board,
   ]);
 
   // Original clean daily streak tracker with 24-hour claim rule
@@ -1066,6 +1151,14 @@ const App: React.FC = () => {
         break;
       case AppMode.GROUPS:
         SEOService.updateSEO(SEOService.getPresetForRoute('/groups'));
+        break;
+      case AppMode.FRIENDS:
+        SEOService.updateSEO({
+          title: 'Friends & Direct Chat | SJ Tutor AI',
+          description: 'Find fellow students, send and accept friend requests, and chat 1-on-1 in SJ Tutor AI.',
+          canonicalPath: '/friends',
+          noindex: true,
+        });
         break;
       case AppMode.PROFILE:
         SEOService.updateSEO({
@@ -1602,8 +1695,10 @@ const App: React.FC = () => {
           window.matchMedia("(prefers-color-scheme: dark)").matches);
       if (isDark) {
         root.classList.add("dark");
+        root.style.colorScheme = "dark";
       } else {
         root.classList.remove("dark");
+        root.style.colorScheme = "light";
       }
 
       if (equippedStoreTheme) {
@@ -2691,17 +2786,45 @@ const App: React.FC = () => {
         console.warn("Could not check remote profile on auth success:", e);
       }
 
+      const sameUserLocalProfile =
+        userProfile.uid && userProfile.uid === targetUid ? userProfile : {};
+
       const mergedProfile: UserProfile = {
         ...initialProfileState,
         ...remoteProfile,
-        ...userProfile,
+        ...sameUserLocalProfile,
         ...signupData,
         uid: targetUid,
-        displayName: signupData.displayName || remoteProfile?.displayName || userProfile.displayName || "Student",
-        email: signupData.email || remoteProfile?.email || userProfile.email || "",
-        grade: signupData.classGrade || signupData.grade || remoteProfile?.grade || userProfile.grade || "Class 10",
-        sjTutorId: signupData.sjTutorId || remoteProfile?.sjTutorId || userProfile.sjTutorId,
-        registrationNumber: signupData.registrationNumber || signupData.sjTutorId || remoteProfile?.registrationNumber || userProfile.registrationNumber,
+        displayName:
+          signupData.displayName ||
+          remoteProfile?.displayName ||
+          (sameUserLocalProfile as any).displayName ||
+          auth.currentUser?.displayName ||
+          "Student",
+        email: String(
+          signupData.email ||
+            remoteProfile?.email ||
+            (sameUserLocalProfile as any).email ||
+            auth.currentUser?.email ||
+            ""
+        )
+          .trim()
+          .toLowerCase(),
+        grade:
+          signupData.classGrade ||
+          signupData.grade ||
+          remoteProfile?.grade ||
+          (sameUserLocalProfile as any).grade ||
+          "Class 10",
+        sjTutorId:
+          signupData.sjTutorId ||
+          remoteProfile?.sjTutorId ||
+          (sameUserLocalProfile as any).sjTutorId,
+        registrationNumber:
+          signupData.registrationNumber ||
+          signupData.sjTutorId ||
+          remoteProfile?.registrationNumber ||
+          (sameUserLocalProfile as any).registrationNumber,
         hasCompletedOnboarding: true,
         isRegisteredInFirestore: true,
       };
@@ -2725,12 +2848,14 @@ const App: React.FC = () => {
         console.warn("Could not save to localStorage", e);
       }
 
-      // If this is a fresh registration without an existing remote profile, save to Firestore in background
-      if (auth.currentUser && !remoteProfile) {
-        saveProfileToFirestore(auth.currentUser.uid, mergedProfile).catch((e) => {
-          console.warn("Could not save to firestore", e);
+      // Always guarantee discoverable users/{targetUid} document is persisted in Firestore
+      const persistUid = auth.currentUser?.uid || targetUid;
+      if (!remoteProfile) {
+        saveProfileToFirestore(persistUid, mergedProfile).catch((e) => {
+          console.warn("Could not save full profile to firestore:", e);
         });
       }
+      void ensureUserDirectoryDoc(persistUid, mergedProfile);
 
       if (signupData?.language) {
         SettingsService.updateSettings({
@@ -3561,6 +3686,7 @@ const App: React.FC = () => {
 
     SettingsService.scrubLegacyGlobalSecrets();
 
+    clearStudentIdentity();
     setUser(null);
     setUserProfile(initialProfileState);
     setIsTwoStepVerified(true);
@@ -3641,6 +3767,7 @@ const App: React.FC = () => {
 
     SettingsService.scrubLegacyGlobalSecrets();
 
+    clearStudentIdentity();
     setUser(null);
     setUserProfile(initialProfileState);
     setIsTwoStepVerified(true);
@@ -3693,6 +3820,7 @@ const App: React.FC = () => {
     { id: AppMode.DASHBOARD, label: "Dashboard", icon: LayoutDashboard },
     { id: AppMode.ID_CARD, label: "Student ID Card", icon: CreditCard },
     { id: AppMode.GROUPS, label: "Study Groups", icon: Users },
+    { id: AppMode.FRIENDS, label: "Friends", icon: UserPlus, badge: incomingFriendRequestsCount },
     { id: AppMode.SUMMARY, label: "Instant Summary", icon: FileText },
     { id: AppMode.QUIZ, label: "Quiz Creator", icon: BrainCircuit },
     { id: AppMode.HOMEWORK, label: "Homework Solver", icon: BookOpen },
@@ -3752,6 +3880,14 @@ const App: React.FC = () => {
         icon: Users,
         color: "text-blue-600 dark:text-blue-400",
         bg: "bg-blue-50 dark:bg-blue-950/50",
+      },
+      {
+        id: AppMode.FRIENDS,
+        label: "Friends & Chat",
+        count: incomingFriendRequestsCount > 0 ? incomingFriendRequestsCount : null,
+        icon: UserPlus,
+        color: "text-amber-600 dark:text-amber-400",
+        bg: "bg-amber-50 dark:bg-amber-950/50",
       },
       {
         id: AppMode.ID_CARD,
@@ -4144,6 +4280,8 @@ const App: React.FC = () => {
                     setMode(AppMode.NOTES);
                   } else if (card.id === AppMode.GROUPS) {
                     setMode(AppMode.GROUPS);
+                  } else if (card.id === AppMode.FRIENDS) {
+                    setMode(AppMode.FRIENDS);
                   } else if (card.id === AppMode.ID_CARD) {
                     setMode(AppMode.ID_CARD);
                   } else if (card.id === AppMode.NOTIFICATIONS) {
@@ -4427,7 +4565,7 @@ const App: React.FC = () => {
               onOpenUpgrade={openPremiumModal}
             />
             {error && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100">
+              <div className="bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-300 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100 dark:border-red-900/50">
                 <div className="flex items-start sm:items-center gap-2 min-w-0">
                   <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
                   <p className="text-sm font-medium break-words">{error}</p>
@@ -4511,7 +4649,7 @@ const App: React.FC = () => {
               homeworkFiles={homeworkFiles}
             />
             {error && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100">
+              <div className="bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-300 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100 dark:border-red-900/50">
                 <div className="flex items-start sm:items-center gap-2 min-w-0">
                   <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
                   <p className="text-sm font-medium break-words">{error}</p>
@@ -4667,7 +4805,7 @@ const App: React.FC = () => {
               onOpenUpgrade={openPremiumModal}
             />
             {error && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100">
+              <div className="bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-300 p-4 rounded-xl mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-error-shake border border-red-100 dark:border-red-900/50">
                 <div className="flex items-start sm:items-center gap-2 min-w-0">
                   <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
                   <p className="text-sm font-medium break-words">{error}</p>
@@ -5012,6 +5150,20 @@ const App: React.FC = () => {
                 });
               }}
               activeGroupCall={activeGroupCall}
+            />
+          </div>
+        );
+
+      case AppMode.FRIENDS:
+        return (
+          <div className="w-full min-w-0 h-full min-h-0 flex-1 flex flex-col max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <DirectChatView
+              user={user}
+              userProfile={userProfile}
+              onOpenAuthModal={() => setShowAuthModal(true)}
+              onStartDirectCall={(call) => {
+                setActiveDirectCall(call);
+              }}
             />
           </div>
         );
@@ -5511,6 +5663,13 @@ const App: React.FC = () => {
                     className={`relative z-10 w-4 h-4 flex-shrink-0 transition-transform duration-200 group-hover:scale-110 ${isActive ? "text-primary-600 dark:text-primary-400" : "text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300"}`}
                   />
                   {isExpanded && <span className="relative z-10 truncate">{item.label}</span>}
+                  {Boolean((item as any).badge && (item as any).badge > 0) && (
+                    <span
+                      className={`relative z-10 ${isExpanded ? "ml-auto" : "absolute -top-0.5 -right-0.5"} px-1.5 py-0.5 min-w-[18px] text-center text-[10px] font-extrabold bg-amber-500 text-slate-950 rounded-full shadow-sm`}
+                    >
+                      {(item as any).badge}
+                    </span>
+                  )}
                   {isExpanded && !user &&
                     item.id !== AppMode.DASHBOARD && (
                       <div className="relative z-10 ml-auto flex-shrink-0">
@@ -5615,11 +5774,15 @@ const App: React.FC = () => {
                       if (window.innerWidth < 1024) setIsSidebarOpen(false);
                       openPremiumModal();
                     }}
-                    title={!isExpanded ? "Upgrade Plan" : undefined}
-                    className={`${isExpanded ? "flex-1 py-2 px-2.5 gap-1.5 text-xs font-bold" : "w-full p-2"} flex items-center justify-center bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl shadow-sm shadow-blue-600/20 transition-all cursor-pointer`}
+                    title={!isExpanded ? (userProfile.planType === "Achiever" ? "Achiever Plan" : "Upgrade Plan") : undefined}
+                    className={`${isExpanded ? "flex-1 py-2 px-2.5 gap-1.5 text-xs font-bold" : "w-full p-2"} flex items-center justify-center ${
+                      userProfile.planType === "Achiever"
+                        ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-sm shadow-amber-500/20"
+                        : "bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white shadow-sm shadow-blue-600/20"
+                    } rounded-xl transition-all cursor-pointer`}
                   >
                     <Crown className="w-3.5 h-3.5 flex-shrink-0" />
-                    {isExpanded && <span>Upgrade</span>}
+                    {isExpanded && <span>{userProfile.planType === "Achiever" ? "Achiever" : "Upgrade"}</span>}
                   </button>
                 </div>
               </>
@@ -5893,9 +6056,9 @@ const App: React.FC = () => {
 
         <div
           ref={mainScrollRef}
-          className={`flex-1 min-h-0 w-full min-w-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 pb-28 md:pb-28 custom-scrollbar'}`}
+          className={`flex-1 min-h-0 w-full min-w-0 safe-bottom ${mode === AppMode.GROUPS || mode === AppMode.FRIENDS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'p-2 sm:p-4 lg:p-5 overflow-hidden flex flex-col' : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 pb-28 md:pb-28 custom-scrollbar'}`}
         >
-          <div className={`w-full min-w-0 max-w-[1600px] mx-auto ${mode === AppMode.GROUPS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'h-full min-h-0 flex-1 flex flex-col' : ''}`}>
+          <div className={`w-full min-w-0 max-w-[1600px] mx-auto ${mode === AppMode.GROUPS || mode === AppMode.FRIENDS || mode === AppMode.GROUP_INVITE || mode === AppMode.TUTOR ? 'h-full min-h-0 flex-1 flex flex-col' : ''}`}>
             <div className="w-full min-w-0" style={{ display: mode === AppMode.TIMER ? "block" : "none" }}>
               <div className="w-full min-w-0 max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                 <StudyTimerView 
@@ -5911,7 +6074,7 @@ const App: React.FC = () => {
         </div>
 
         {/* Native Mobile Bottom Tab Navigation (< md only; hidden during full-screen chat/groups/active quiz) */}
-        {mode !== AppMode.TUTOR && mode !== AppMode.GROUPS && mode !== AppMode.GROUP_INVITE && !isQuizOrExamActive && (
+        {mode !== AppMode.TUTOR && mode !== AppMode.GROUPS && mode !== AppMode.FRIENDS && mode !== AppMode.GROUP_INVITE && !isQuizOrExamActive && (
           <nav
             aria-label="Mobile Navigation"
             className="md:hidden shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 safe-bottom z-30"

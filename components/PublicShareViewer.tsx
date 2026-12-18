@@ -305,7 +305,7 @@ export const PublicShareViewer: React.FC<PublicShareViewerProps> = ({
   if (!content) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center items-center p-4 text-center">
-        <div className="w-16 h-16 bg-red-50 border border-red-100 dark:border-red-950/30 rounded-full flex items-center justify-center mb-4 p-2 text-red-500">
+        <div className="w-16 h-16 bg-red-50 dark:bg-red-950/50 border border-red-100 dark:border-red-950/30 rounded-full flex items-center justify-center mb-4 p-2 text-red-500 dark:text-red-400">
           <AlertTriangle className="w-8 h-8" />
         </div>
         <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-white mb-2">Content Not Found</h1>
@@ -327,7 +327,7 @@ export const PublicShareViewer: React.FC<PublicShareViewerProps> = ({
     
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center items-center p-4 text-center">
-        <div className="w-16 h-16 bg-amber-50 border border-amber-100 dark:border-amber-950/30 rounded-full flex items-center justify-center mb-4 p-2 text-amber-500">
+        <div className="w-16 h-16 bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-950/30 rounded-full flex items-center justify-center mb-4 p-2 text-amber-500 dark:text-amber-400">
           <Lock className="w-8 h-8" />
         </div>
         <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-white mb-2">This content is private.</h1>

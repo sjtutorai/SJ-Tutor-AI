@@ -41,8 +41,10 @@
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           if (savedTheme === 'Dark' || (savedTheme === 'System' && prefersDark)) {
             document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
           } else {
             document.documentElement.classList.remove('dark');
+            document.documentElement.style.colorScheme = 'light';
           }
         }
       } catch (e) {}
@@ -221,8 +223,10 @@
             const isDark = theme === 'Dark' || (theme === 'System' && window.matchMedia('(prefers-color-scheme: dark)').matches);
             if (isDark) {
               document.documentElement.classList.add('dark');
+              document.documentElement.style.colorScheme = 'dark';
             } else {
               document.documentElement.classList.remove('dark');
+              document.documentElement.style.colorScheme = 'light';
             }
           }
         } catch (e) {
@@ -250,6 +254,7 @@
         --color-primary-700: #1E40AF;
         --color-primary-800: #1E3A8A;
         --color-primary-900: #172554;
+        --color-primary-950: #0B1633;
       }
 
       /* Custom scrollbar for cleaner look */
@@ -346,6 +351,14 @@
 
       .markdown-body ul { list-style-type: disc; padding-left: 1.25rem; margin-bottom: 0.75rem; }
       .markdown-body ol { list-style-type: decimal; padding-left: 1.25rem; margin-bottom: 0.75rem; }
+      .markdown-body li { color: #334155; }
+      html.dark .markdown-body li { color: #e2e8f0; }
+      .markdown-body code { background-color: #f1f5f9; color: #0f172a; padding: 0.15rem 0.35rem; border-radius: 4px; font-size: 0.875em; }
+      html.dark .markdown-body code { background-color: #1e293b; color: #e2e8f0; }
+      .markdown-body pre { background-color: #0f172a; color: #f8fafc; padding: 1rem; border-radius: 10px; margin-bottom: 1rem; }
+      .markdown-body pre code { background-color: transparent; color: inherit; padding: 0; }
+      .markdown-body hr { border-color: #e2e8f0; margin: 1.25rem 0; }
+      html.dark .markdown-body hr { border-color: #334155; }
       .markdown-body blockquote {
         border-left: 3px solid var(--color-primary-500);
         padding-left: 0.75rem;
@@ -357,8 +370,8 @@
         margin-bottom: 1rem;
       }
       html.dark .markdown-body blockquote {
-        background: #1f2937;
-        color: #9ca3af;
+        background: #1e293b;
+        color: #cbd5e1;
       }
 
       /* Beautiful Responsive Table Styles for Markdown */
@@ -396,6 +409,7 @@
       }
       html.dark .markdown-body th, html.dark .markdown-body td {
         border-color: #374151;
+        color: #e2e8f0;
       }
       .markdown-body th {
         background-color: #f8fafc;

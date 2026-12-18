@@ -47,7 +47,7 @@ export const DashboardTransition: React.FC<DashboardTransitionProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.85, delay: 0.25, ease: 'easeOut' }}
-        className="absolute inset-0 bg-gradient-to-b from-white via-[#F8FAFC] to-[#EFF6FF]"
+        className="absolute inset-0 bg-gradient-to-b from-white via-[#F8FAFC] to-[#EFF6FF] dark:from-[#020617] dark:via-[#0B1120] dark:to-[#0F172A]"
       />
 
       {/* Expanding blue-violet optical energy ring */}
@@ -66,7 +66,7 @@ export const DashboardTransition: React.FC<DashboardTransitionProps> = ({
         className="relative z-10 flex flex-col items-center gap-4"
       >
         <div className="w-24 h-24 rounded-3xl p-1.5 bg-gradient-to-tr from-blue-600 via-indigo-600 to-violet-600 shadow-2xl shadow-blue-500/40">
-          <div className="w-full h-full rounded-[20px] bg-white overflow-hidden flex items-center justify-center">
+          <div className="w-full h-full rounded-[20px] bg-white dark:bg-slate-900 overflow-hidden flex items-center justify-center">
             <Logo className="w-full h-full" iconOnly noBorder />
           </div>
         </div>
@@ -74,7 +74,7 @@ export const DashboardTransition: React.FC<DashboardTransitionProps> = ({
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: [0, 1, 0], y: [6, 0, -10] }}
           transition={{ duration: 0.85, times: [0, 0.4, 1] }}
-          className="text-sm font-bold tracking-wide text-slate-900"
+          className="text-sm font-bold tracking-wide text-slate-900 dark:text-white"
         >
           Welcome Back, {studentName}!
         </motion.p>

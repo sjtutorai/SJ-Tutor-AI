@@ -215,7 +215,7 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -5 }}
               transition={{ duration: 0.3 }}
-              className="text-base font-bold bg-primary-50 dark:bg-slate-800 text-primary-600 dark:text-primary-400 px-5 py-1.5 rounded-full border border-primary-100 dark:border-primary-900/40 shadow-sm"
+              className="text-base font-bold bg-primary-50 dark:bg-slate-800 text-primary-700 dark:text-primary-200 px-5 py-1.5 rounded-full border border-primary-100 dark:border-primary-500/40 shadow-sm"
             >
               {tutorStatuses[activeStep]}
             </motion.p>
@@ -338,9 +338,9 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.25 }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 dark:bg-primary-950/40 border border-primary-200/70 dark:border-primary-800 text-xs font-bold text-primary-700 dark:text-primary-300"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 dark:bg-primary-950/80 border border-primary-200/70 dark:border-primary-500/40 text-xs font-bold text-primary-700 dark:text-primary-200"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-primary-500 animate-spin" style={{ animationDuration: "3s" }} />
+                    <Sparkles className="w-3.5 h-3.5 text-primary-500 dark:text-primary-300 animate-spin" style={{ animationDuration: "3s" }} />
                     {activeLabel}
                   </motion.span>
                 </AnimatePresence>
@@ -366,7 +366,7 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                   }}
                   className={`flex items-start gap-3.5 p-3 rounded-xl border transition-all duration-300 ${
                     isActive 
-                      ? "bg-primary-50/60 dark:bg-primary-950/25 border-primary-200 dark:border-primary-900/50 shadow-xs" 
+                      ? "bg-primary-50/70 dark:bg-slate-800/95 border-primary-200 dark:border-primary-500/40 shadow-xs" 
                       : "border-transparent"
                   }`}
                 >
@@ -384,30 +384,30 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                         </svg>
                       </motion.div>
                     ) : isActive ? (
-                      <div className="w-5 h-5 rounded-full border-2 border-primary-500 flex items-center justify-center">
-                        <span className="w-2.5 h-2.5 bg-primary-500 rounded-full animate-ping" />
+                      <div className="w-5 h-5 rounded-full border-2 border-primary-500 dark:border-primary-400 flex items-center justify-center">
+                        <span className="w-2.5 h-2.5 bg-primary-500 dark:bg-primary-400 rounded-full animate-ping" />
                       </div>
                     ) : (
                       <div className="w-5 h-5 rounded-full border-2 border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                        <span className="text-[10px] font-bold text-slate-400">{idx + 1}</span>
+                        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">{idx + 1}</span>
                       </div>
                     )}
                   </div>
 
                   {/* Text Content */}
                   <div className="flex-1 text-left">
-                    <h4 className={`text-xs sm:text-sm font-bold ${isActive ? "text-primary-600 dark:text-primary-400" : "text-slate-800 dark:text-slate-200"}`}>
+                    <h4 className={`text-xs sm:text-sm font-bold ${isActive ? "text-primary-700 dark:text-white" : isCompleted ? "text-slate-800 dark:text-slate-100" : "text-slate-600 dark:text-slate-300"}`}>
                       {step.label}
                     </h4>
                     {isActive && (
-                      <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-medium font-mono mt-0.5">
+                      <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 font-medium font-mono mt-0.5">
                         {step.desc}
                       </p>
                     )}
                   </div>
 
                   {/* Animated Right Icon */}
-                  <div className={`text-slate-300 ${isActive ? "text-primary-500 animate-pulse" : isCompleted ? "text-emerald-500" : ""}`}>
+                  <div className={`text-slate-300 dark:text-slate-600 ${isActive ? "text-primary-500 dark:text-primary-400 animate-pulse" : isCompleted ? "text-emerald-500 dark:text-emerald-400" : ""}`}>
                     <Icon className="w-4.5 h-4.5" />
                   </div>
                 </motion.div>
@@ -480,17 +480,17 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                 key={idx}
                 className={`flex items-center justify-between p-3 rounded-xl border text-left transition-all ${
                   isActive 
-                    ? "bg-primary-50/50 dark:bg-primary-950/20 border-primary-200 dark:border-primary-900/50" 
+                    ? "bg-primary-50/50 dark:bg-slate-800/95 border-primary-200 dark:border-primary-500/40" 
                     : isCompleted 
                       ? "border-transparent opacity-60" 
                       : "border-transparent opacity-30"
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className={`p-1.5 rounded-lg ${isActive ? "bg-primary-100 text-primary-600" : isCompleted ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-400"}`}>
+                  <div className={`p-1.5 rounded-lg ${isActive ? "bg-primary-100 dark:bg-primary-900/50 text-primary-600 dark:text-primary-300" : isCompleted ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400" : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"}`}>
                     <Icon className="w-4 h-4" />
                   </div>
-                  <span className={`text-xs font-bold ${isActive ? "text-primary-700 dark:text-primary-300" : isCompleted ? "text-emerald-700 dark:text-emerald-400" : "text-slate-600"}`}>
+                  <span className={`text-xs font-bold ${isActive ? "text-primary-700 dark:text-white" : isCompleted ? "text-emerald-700 dark:text-emerald-400" : "text-slate-600 dark:text-slate-300"}`}>
                     {step.label}
                   </span>
                 </div>
@@ -569,7 +569,7 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                 <motion.div
                   animate={{ scale: [1, 1.05, 1], filter: ["brightness(1)", "brightness(1.2)", "brightness(1)"] }}
                   transition={{ duration: 2, repeat: Infinity }}
-                  className="h-2 w-2/3 bg-blue-100 dark:bg-blue-900/40 border border-blue-200 dark:border-blue-800 text-[6px] text-blue-600 px-1 font-bold rounded flex items-center"
+                  className="h-2 w-2/3 bg-blue-100 dark:bg-blue-900/40 border border-blue-200 dark:border-blue-800 text-[6px] text-blue-600 dark:text-blue-300 px-1 font-bold rounded flex items-center"
                 >
                   KEY CONCEPT
                 </motion.div>
@@ -598,7 +598,7 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.25 }}
-                className="text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/40 border border-primary-200/70 dark:border-primary-800 px-3.5 py-1 rounded-full uppercase tracking-wider font-mono"
+                className="text-xs font-bold text-primary-600 dark:text-primary-200 bg-primary-50 dark:bg-primary-950/80 border border-primary-200/70 dark:border-primary-500/40 px-3.5 py-1 rounded-full uppercase tracking-wider font-mono"
               >
                 {notesPhrases[activeStep]}
               </motion.p>
@@ -615,10 +615,10 @@ const LoadingState: React.FC<LoadingStateProps> = ({ mode }) => {
                   key={stageText}
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-semibold transition-all ${
                     isStageCurrent
-                      ? 'bg-primary-50/70 dark:bg-primary-950/30 border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-300'
+                      ? 'bg-primary-50/70 dark:bg-slate-800/95 border-primary-200 dark:border-primary-500/40 text-primary-700 dark:text-white'
                       : isStageDone
-                      ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400'
-                      : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-100 dark:border-slate-800 text-slate-400'
+                      ? 'bg-emerald-50/50 dark:bg-emerald-950/30 border-emerald-200/60 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {isStageDone ? (

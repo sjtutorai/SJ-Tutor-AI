@@ -1757,7 +1757,7 @@ const SettingsView: React.FC<SettingsViewProps> = (props) => {
                       <p className="text-sm font-bold text-slate-700 dark:text-slate-300">App Version</p>
                       <p className="text-xs text-slate-400">v2.5.1 (Stable)</p>
                    </div>
-                   <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded">Up to date</span>
+                   <span className="text-xs font-medium text-emerald-600 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-1 rounded">Up to date</span>
                 </div>
 
                 <div className="py-2.5 border-t border-slate-100 dark:border-slate-700">

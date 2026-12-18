@@ -1827,7 +1827,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                               <button
                                 type="button"
                                 onClick={() => onOpenUpgrade?.()}
-                                className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                                className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                               >
                                 <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
                                 Upgrade to Change
@@ -1869,7 +1869,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                               <button
                                 type="button"
                                 onClick={() => onOpenUpgrade?.()}
-                                className="text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
+                                className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1 transition-all hover:scale-105 active:scale-95"
                               >
                                 <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
                                 Upgrade to Change
@@ -2000,7 +2000,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                           <div className="flex items-center justify-between">
                             <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">No. of Characters</label>
                             {!isPremium ? (
-                              <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <span className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full flex items-center gap-1">
                                 <Crown className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
                                 Max 10,000 (Free)
                               </span>
@@ -2359,7 +2359,7 @@ const NotesView: React.FC<NotesViewProps> = ({ userId, onDeductCredit, userProfi
                 onClick={(e) => e.stopPropagation()}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-sm w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl text-center"
               >
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3">
                   <Trash2 className="w-6 h-6" />
                 </div>
                 <h4 className="font-bold text-base text-slate-900 dark:text-white mb-1">
