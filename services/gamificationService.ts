@@ -618,13 +618,20 @@ export async function saveGamificationStateToFirestore(
       const totalC = statList.reduce((acc, s) => acc + s.correctAnswers, 0);
       const avgAcc = totalQ > 0 ? Math.round((totalC / totalQ) * 100) : 0;
 
+      const safeLeaderboardName =
+        String(profile.displayName || 'Student')
+          .replace(/@.*/, '')
+          .trim()
+          .slice(0, 40) || 'Student';
+      const safeClassNumber = Math.max(1, Math.min(12, Math.floor(Number(profile.classNumber) || 9)));
+
       secondaryWrites.push(
         setDoc(
           classEntryRef,
           {
             uid: profile.uid,
-            displayName: profile.displayName,
-            classNumber: profile.classNumber,
+            displayName: safeLeaderboardName,
+            classNumber: safeClassNumber,
             board: profile.board,
             totalXP: firestoreProfilePayload.totalXpEarned,
             currentLevel: firestoreProfilePayload.currentLevel,

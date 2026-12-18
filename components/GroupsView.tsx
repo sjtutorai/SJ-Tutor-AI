@@ -130,8 +130,17 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   const currentName = userProfile.displayName || 'Scholar User';
   const resolvedDirectUid = userUid || auth.currentUser?.uid || userProfile?.uid || null;
   const directChatUser = useMemo(
-    () => (resolvedDirectUid ? { uid: resolvedDirectUid } : null),
-    [resolvedDirectUid]
+    () =>
+      resolvedDirectUid
+        ? {
+            uid: resolvedDirectUid,
+            email: userProfile?.email || auth.currentUser?.email || undefined,
+            displayName: userProfile?.displayName || auth.currentUser?.displayName || undefined,
+            photoURL: userProfile?.photoURL || auth.currentUser?.photoURL || undefined,
+            isAnonymous: auth.currentUser?.isAnonymous ?? false,
+          }
+        : null,
+    [resolvedDirectUid, userProfile?.email, userProfile?.displayName, userProfile?.photoURL]
   );
 
   // Active Group Calls across all study groups
@@ -144,7 +153,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     return () => unsub();
   }, []);
 
-  // Main Mode State (Study Groups vs 1-on-1 Friend Chat)
+  // Main Mode State (Study Groups vs Friend Chat)
   const [groupsMainTab, setGroupsMainTab] = useState<'groups' | 'direct_chat'>('groups');
   const [targetDirectUser, setTargetDirectUser] = useState<{ uid: string; displayName: string; photoURL?: string } | null>(null);
 
@@ -1136,7 +1145,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   // Create New Poll Submit
   const handleCreatePollSubmit = () => {
     if (!pollQuestion.trim() || pollOptions.filter((o) => o.trim()).length < 2) {
-      alert('Please enter a poll question and at least two valid options.');
+      triggerToast('Incomplete Poll', 'Please enter a poll question and at least two valid options.', 'Important Alerts', true);
       return;
     }
 
@@ -1356,7 +1365,11 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
 
   // 1. Live subscribe to user friendships and direct chats continuously so friends are immediately ready
   useEffect(() => {
-    if (!currentUid || currentUid.startsWith('guest_user_')) return;
+    if (!currentUid || currentUid.startsWith('guest_user_')) {
+      setRawFriendships([]);
+      setRawDirectChats([]);
+      return;
+    }
 
     const unsubFriends = subscribeToUserFriendships(currentUid, (friendships) => {
       setRawFriendships(friendships || []);
@@ -1617,7 +1630,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
   // Save Group Settings (Privacy, Icon, Info, Permissions)
   const handleSaveGroupSettings = async () => {
     if (!activeGroup || !editGroupName.trim() || !editGroupSubject.trim()) {
-      alert('Please fill in group name and subject.');
+      triggerToast('Missing Details', 'Please fill in group name and subject.', 'Important Alerts', true);
       return;
     }
 
@@ -2157,14 +2170,6 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
     return matchesTab && matchesSearch;
   });
 
-  const incomingFriendRequestsCount = useMemo(
-    () =>
-      rawFriendships.filter(
-        (f) => f.status === 'pending' && f.requestedBy !== currentUid && (!userUid || f.requestedBy !== userUid)
-      ).length,
-    [rawFriendships, currentUid, userUid]
-  );
-
   const totalPendingGroupJoinRequests = useMemo(() => {
     return groups.reduce((acc, g) => {
       const canManage =
@@ -2199,12 +2204,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
             className="flex-1 flex items-center justify-center gap-2 py-2 px-3 sm:px-4 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 shadow-md transition-all"
           >
             <MessageSquare className="w-4 h-4" />
-            <span>1-on-1 Friend Chat</span>
-            {incomingFriendRequestsCount > 0 && (
-              <span className="px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950 text-amber-400 rounded-full">
-                {incomingFriendRequestsCount}
-              </span>
-            )}
+            <span>Friend Chat</span>
           </button>
         </div>
 
@@ -2242,12 +2242,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
           className="flex-1 flex items-center justify-center gap-2 py-2 px-3 sm:px-4 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all"
         >
           <MessageSquare className="w-4 h-4" />
-          <span>1-on-1 Friend Chat</span>
-          {incomingFriendRequestsCount > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] font-extrabold bg-rose-500 text-white rounded-full animate-pulse">
-              {incomingFriendRequestsCount}
-            </span>
-          )}
+          <span>Friend Chat</span>
         </button>
       </div>
 
@@ -3851,7 +3846,7 @@ export const GroupsView: React.FC<GroupsViewProps> = ({
                           </p>
                           <p className="text-[11px] text-slate-400 mt-0.5 max-w-xs mx-auto">
                             {friendsList.length === 0
-                              ? 'Add members from "All App Members" tab or connect with study partners in 1-on-1 Friend Chat.'
+                              ? 'Add members from "All App Members" tab or connect with study partners in Friend Chat.'
                               : 'Try searching with a different name, Gmail, or SJ Tutor ID.'}
                           </p>
                           {friendsList.length === 0 && (

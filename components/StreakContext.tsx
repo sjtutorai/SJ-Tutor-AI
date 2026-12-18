@@ -489,7 +489,7 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Sync with Firestore if authenticated
-      if (currentUser) {
+      if (currentUser && (!auth.currentUser || auth.currentUser.uid === currentUser.uid)) {
         try {
           const streakDocRef = doc(db, 'streaks', currentUser.uid);
           await setDoc(streakDocRef, updatedStreak, { merge: true });
@@ -566,7 +566,7 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Save in Firestore and grant credits to user profile
-      if (currentUser) {
+      if (currentUser && (!auth.currentUser || auth.currentUser.uid === currentUser.uid)) {
         try {
           const streakDocRef = doc(db, 'streaks', currentUser.uid);
           await updateDoc(streakDocRef, {
@@ -682,7 +682,7 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Persist in Firestore
-      if (currentUser) {
+      if (currentUser && (!auth.currentUser || auth.currentUser.uid === currentUser.uid)) {
         try {
           const streakDocRef = doc(db, 'streaks', currentUser.uid);
           await updateDoc(streakDocRef, {
@@ -761,7 +761,7 @@ export const StreakProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // ignore
       }
 
-      if (currentUser) {
+      if (currentUser && (!auth.currentUser || auth.currentUser.uid === currentUser.uid)) {
         try {
           const streakDocRef = doc(db, 'streaks', currentUser.uid);
           await setDoc(streakDocRef, updatedStreak, { merge: true });

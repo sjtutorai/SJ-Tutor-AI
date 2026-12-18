@@ -332,7 +332,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         const uid = parsed?.uid || parsed?.userId || parsed?.sjTutorId;
-        if (!uid) return null;
+        if (!uid || String(uid) === 'guest') return null;
         return {
           uid: String(uid),
           email: parsed?.email || null,
@@ -490,11 +490,19 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
     };
 
+    const canSyncDirectNotifications = Boolean(
+      currentUser &&
+      currentUser.uid &&
+      currentUser.uid !== 'guest' &&
+      (!auth.currentUser || auth.currentUser.uid === currentUser.uid)
+    );
+
     if (currentUser) {
       // 1. Listen to personal notifications
-      try {
-        const personalNotifRef = collection(db, 'users', currentUser.uid, 'notifications');
-        const personalQuery = query(personalNotifRef, orderBy('timestamp', 'desc'), limit(50));
+      if (canSyncDirectNotifications) {
+        try {
+          const personalNotifRef = collection(db, 'users', currentUser.uid, 'notifications');
+          const personalQuery = query(personalNotifRef, orderBy('timestamp', 'desc'), limit(50));
         unsubDirect = onSnapshot(personalQuery, (snapshot) => {
           const items: NotificationItem[] = [];
           snapshot.forEach((doc) => {
@@ -515,8 +523,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             handleFirestoreError(err, OperationType.LIST, `users/${currentUser.uid}/notifications`);
           }
         });
-      } catch (e) {
-        console.warn('Failed to listen to personal notifications:', e);
+        } catch (e) {
+          console.warn('Failed to listen to personal notifications:', e);
+        }
       }
 
       // 2. Listen to global notifications
@@ -733,7 +742,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     try {
       const notif = notifications.find(n => n.id === id);
       if (notif && !notif.id.startsWith('seed-') && !notif.id.startsWith('local-')) {
-        if (notif.userId !== 'all' && currentUser) {
+        if (notif.userId !== 'all' && currentUser && currentUser.uid !== 'guest' && (!auth.currentUser || auth.currentUser.uid === currentUser.uid)) {
           const docRef = doc(db, 'users', currentUser.uid, 'notifications', id);
           await updateDoc(docRef, { read: true });
         }
@@ -763,7 +772,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     try {
-      if (currentUser) {
+      if (currentUser && currentUser.uid !== 'guest' && (!auth.currentUser || auth.currentUser.uid === currentUser.uid)) {
         const updates = notifications.filter(n => !n.id.startsWith('seed-') && !n.id.startsWith('local-') && n.userId !== 'all' && !n.read);
         for (const notif of updates) {
           const docRef = doc(db, 'users', currentUser.uid, 'notifications', notif.id);
@@ -802,7 +811,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
     } else {
       try {
-        if (currentUser && !id.startsWith('seed-') && !id.startsWith('local-')) {
+        if (currentUser && currentUser.uid !== 'guest' && (!auth.currentUser || auth.currentUser.uid === currentUser.uid) && !id.startsWith('seed-') && !id.startsWith('local-')) {
           const docRef = doc(db, 'users', currentUser.uid, 'notifications', id);
           await deleteDoc(docRef);
         }

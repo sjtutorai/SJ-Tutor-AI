@@ -12,14 +12,14 @@ if (!apiKey) {
 }
 
 // Initialize the official Sarvam AI client
-const client = new SarvamAIClient({ apiKey });
+const client = new SarvamAIClient({ apiSubscriptionKey: apiKey });
 
 async function main() {
-  console.log("🚀 Calling Sarvam AI Chat Completion API (model: sarvam-105b-conversations)...");
+  console.log("🚀 Calling Sarvam AI Chat Completion API (model: sarvam-105b)...");
 
   try {
     const response = await client.chat.completionsV2({
-      model: "sarvam-105b-conversations",
+      model: "sarvam-105b",
       messages: [
         {
           role: "system",
@@ -31,7 +31,7 @@ async function main() {
         },
       ],
       temperature: 0.3,
-      maxTokens: 150,
+      max_tokens: 150,
     });
 
     const reply = response.choices?.[0]?.message?.content;
